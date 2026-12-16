@@ -274,16 +274,25 @@ def _komunikat_brak_danych(tabela: str, od, do, ostatnie, kod: str | None = None
         kiedy = f"z dnia {od.isoformat()}"
     else:
         kiedy = f"w okresie {od.isoformat()} – {do.isoformat()}"
+    koniec = do or od
+    dzisiaj = koniec == date.today()
     powody = ["dzień wolny od pracy (weekend lub święto)"]
     if tabela == "B":
         powody.append("tabela B jest publikowana raz w tygodniu (zwykle w środę)")
-    if (do or od) == date.today():
+    if dzisiaj:
         powody.append("dzisiejsza tabela może być jeszcze nieopublikowana")
-    return (
-        f"Brak notowań {co} {kiedy}. Możliwe przyczyny: {'; '.join(powody)}. "
-        "Podpowiedź: użyj ostatnie=1, aby dostać ostatnią opublikowaną tabelę, "
-        "albo podaj zakres dat (data_od i data_do)."
+    # Podpowiadamy zakres wokół żądanych dat (dla tabeli B szerszy – jest cotygodniowa),
+    # przycięty do dostępnych danych: od 2002-01-02 do dzisiaj.
+    margines = timedelta(days=7 if tabela == "B" else 4)
+    zakres_od = max(od - margines, NAJWCZESNIEJSZA_DATA).isoformat()
+    zakres_do = min(koniec + margines, date.today()).isoformat()
+    podpowiedz = (
+        f'podaj szerszy zakres, np. data_od="{zakres_od}", data_do="{zakres_do}", '
+        "aby zobaczyć najbliższe notowania"
     )
+    if dzisiaj:
+        podpowiedz = "użyj ostatnie=1, aby dostać ostatnią opublikowaną tabelę, albo " + podpowiedz
+    return f"Brak notowań {co} {kiedy}. Możliwe przyczyny: {'; '.join(powody)}. Podpowiedź: {podpowiedz}."
 
 
 def _inne_tabele(tabela: str) -> str:
