@@ -1,0 +1,9 @@
+Wynik ma 326 wierszy (więcej niż 200), dlatego zamiast pełnej listy podaję podsumowanie osobno dla każdej waluty (tabela A, od 2024-01-01 do 2025-03-31). Średnia zaokrąglona do 6 miejsc; pozostałe kursy dokładnie jak w NBP. Aby zobaczyć pełne dane, zawęź zakres dat lub listę walut.
+
+EUR euro – 326 notowań:
+  kurs średni: min 3.7001 (2024-06-25), max 3.7995 (2024-11-14), średnia 3.752106
+  kurs średni: pierwszy 3.7763 (2024-01-01, 001/A/NBP/2024), ostatni 3.7957 (2025-03-31, 090/A/NBP/2025)
+
+--- zapytania do API ---
+exchangerates/rates/a/eur/2024-01-01/2025-01-01
+exchangerates/rates/a/eur/2025-01-02/2025-03-31

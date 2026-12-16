@@ -1,0 +1,4 @@
+Waluty JPY nie ma w tabeli C (w zwróconych notowaniach) – może być w tabeli A lub B.
+
+--- zapytania do API ---
+exchangerates/tables/c/2025-03-13

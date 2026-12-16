@@ -1,0 +1,8 @@
+Tabela C nr 072/C/NBP/2025, publikacja 2025-03-13 (notowanie 2025-03-12) – PLN za 1 jednostkę waluty (kupno/sprzedaż):
+USD dolar amerykański: kupno 3.7831, sprzedaż 3.7045
+EUR euro: kupno 3.7831, sprzedaż 3.7045
+CHF frank szwajcarski: kupno 1.0831, sprzedaż 1.0045
+GBP funt szterling: kupno 1.8831, sprzedaż 1.8045
+
+--- zapytania do API ---
+exchangerates/tables/c/2025-03-13

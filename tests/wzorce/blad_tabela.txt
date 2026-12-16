@@ -1,0 +1,4 @@
+Tabela musi być jedną z: A, B, C (podano: 'D').
+
+--- zapytania do API ---
+

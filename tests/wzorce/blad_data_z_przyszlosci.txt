@@ -1,0 +1,4 @@
+data_od 2999-01-01 jest z przyszłości – NBP nie publikuje kursów z wyprzedzeniem.
+
+--- zapytania do API ---
+

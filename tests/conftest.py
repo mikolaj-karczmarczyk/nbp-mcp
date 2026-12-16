@@ -1,0 +1,135 @@
+"""Wspólne fixture'y testów: fałszywe API NBP (bez sieci).
+
+Fałszywe pobierz odpowiada jak API NBP (struktura JSON, liczby jako Decimal),
+generując deterministyczne dane, i zapisuje ścieżki wszystkich zapytań.
+"""
+
+import re
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+
+from nbp_mcp import klient
+
+# Jedyne miejsce zależne od układu modułów: co podmieniamy i skąd bierzemy BrakDanych.
+CEL_PODMIANY = (klient, "pobierz")
+BrakDanych = klient.BrakDanych
+
+# Dzień "dzisiejszy" fałszywego API – zapytania bez dat i /last/N liczą się od niego.
+DZIS_API = date(2026, 12, 15)
+
+WALUTY = {
+    "a": {"USD": "dolar amerykański", "EUR": "euro", "CHF": "frank szwajcarski",
+          "GBP": "funt szterling", "JPY": "jen (Japonia)"},
+    "b": {"AFN": "afgani (Afganistan)", "MNT": "tugrik (Mongolia)", "VES": "boliwar soberano (Wenezuela)"},
+    "c": {"USD": "dolar amerykański", "EUR": "euro", "CHF": "frank szwajcarski", "GBP": "funt szterling"},
+}
+LIMITY = {"tables": 93, "rates": 367, "cenyzlota": 367}
+
+DATA = r"(\d{4}-\d{2}-\d{2})"
+
+
+def _dni_publikacji(tabela: str | None, od: date, do: date) -> list[date]:
+    """Dni robocze (pn–pt); tabela B tylko w środy. Złoto: tabela None."""
+    dni = []
+    d = od
+    while d <= do:
+        if d.weekday() < 5 and (tabela != "b" or d.weekday() == 2):
+            dni.append(d)
+        d += timedelta(days=1)
+    return dni
+
+
+def _ostatnie_dni(tabela: str | None, n: int) -> list[date]:
+    return _dni_publikacji(tabela, DZIS_API - timedelta(days=400), DZIS_API)[-n:]
+
+
+def _numer(tabela: str, d: date) -> str:
+    return f"{d.timetuple().tm_yday:03d}/{tabela.upper()}/NBP/{d.year}"
+
+
+def _poprzedni_roboczy(d: date) -> date:
+    d -= timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d
+
+
+def _wartosc(kod: str, d: date, przesuniecie: int = 0) -> Decimal:
+    baza = sum(ord(z) for z in kod) % 50 + 1
+    return Decimal(baza * 1000 + (d.toordinal() * 7 + przesuniecie) % 997).scaleb(-4)
+
+
+def _kurs(tabela: str, kod: str, d: date) -> dict:
+    if tabela == "c":
+        return {"bid": _wartosc(kod, d), "ask": _wartosc(kod, d, 211)}
+    return {"mid": _wartosc(kod, d)}
+
+
+def _wybierz_dni(tabela: str | None, reszta: str, rodzaj: str) -> list[date]:
+    """Interpretuje końcówkę ścieżki: "", /{data}, /{od}/{do}, /last/{n}."""
+    if reszta == "":
+        return _ostatnie_dni(tabela, 1)
+    if m := re.fullmatch(r"/last/(\d+)", reszta):
+        return _ostatnie_dni(tabela, int(m.group(1)))
+    if m := re.fullmatch(rf"/{DATA}", reszta):
+        d = date.fromisoformat(m.group(1))
+        return _dni_publikacji(tabela, d, d)
+    if m := re.fullmatch(rf"/{DATA}/{DATA}", reszta):
+        od, do = date.fromisoformat(m.group(1)), date.fromisoformat(m.group(2))
+        dlugosc = (do - od).days + 1
+        assert dlugosc <= LIMITY[rodzaj], f"zakres {dlugosc} dni przekracza limit {rodzaj}"
+        return _dni_publikacji(tabela, od, do)
+    raise AssertionError(f"nieznana końcówka ścieżki: {reszta!r}")
+
+
+def odpowiedz_api(sciezka: str):
+    """Odpowiedź fałszywego API NBP dla ścieżki względem /api."""
+    if m := re.fullmatch(r"exchangerates/tables/([abc])(.*)", sciezka):
+        t, reszta = m.groups()
+        dni = _wybierz_dni(t, reszta, "tables")
+        if not dni:
+            raise BrakDanych()
+        wynik = []
+        for d in dni:
+            tabela = {"table": t.upper(), "no": _numer(t, d), "effectiveDate": d.isoformat()}
+            if t == "c":
+                tabela["tradingDate"] = _poprzedni_roboczy(d).isoformat()
+            tabela["rates"] = [
+                {"currency": nazwa, "code": kod, **_kurs(t, kod, d)} for kod, nazwa in WALUTY[t].items()
+            ]
+            wynik.append(tabela)
+        return wynik
+    if m := re.fullmatch(r"exchangerates/rates/([abc])/([a-z]{3})(.*)", sciezka):
+        t, kod, reszta = m.groups()
+        kod = kod.upper()
+        dni = _wybierz_dni(t, reszta, "rates")
+        if kod not in WALUTY[t] or not dni:
+            raise BrakDanych()
+        # Jak w NBP: /rates/c nie podaje tradingDate.
+        return {
+            "table": t.upper(),
+            "currency": WALUTY[t][kod],
+            "code": kod,
+            "rates": [{"no": _numer(t, d), "effectiveDate": d.isoformat(), **_kurs(t, kod, d)} for d in dni],
+        }
+    if m := re.fullmatch(r"cenyzlota(.*)", sciezka):
+        dni = _wybierz_dni(None, m.group(1), "cenyzlota")
+        if not dni:
+            raise BrakDanych()
+        return [{"data": d.isoformat(), "cena": _wartosc("XAU", d) * 100} for d in dni]
+    raise AssertionError(f"nieznana ścieżka: {sciezka!r}")
+
+
+@pytest.fixture
+def api(monkeypatch):
+    """Podmienia pobierz na fałszywe API; zwraca listę ścieżek zapytań."""
+    zapytania: list[str] = []
+
+    async def falszywe_pobierz(client, sciezka):
+        zapytania.append(sciezka)
+        return odpowiedz_api(sciezka)
+
+    monkeypatch.setattr(*CEL_PODMIANY, falszywe_pobierz)
+    return zapytania

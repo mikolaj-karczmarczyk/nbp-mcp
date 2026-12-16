@@ -1,0 +1,4 @@
+Cena 1 g złota (próby 1000) wyliczona przez NBP z dnia 2025-03-13: 398.3100 PLN
+
+--- zapytania do API ---
+cenyzlota/2025-03-13

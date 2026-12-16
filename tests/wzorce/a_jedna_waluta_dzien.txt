@@ -1,0 +1,5 @@
+Tabela A nr 072/A/NBP/2025, publikacja 2025-03-13 – kurs średni w PLN:
+USD dolar amerykański: 3.7831
+
+--- zapytania do API ---
+exchangerates/rates/a/usd/2025-03-13

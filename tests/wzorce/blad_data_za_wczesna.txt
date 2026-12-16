@@ -1,0 +1,4 @@
+data_od 2001-12-31 jest zbyt wczesna – API NBP udostępnia kursy od 2002-01-02.
+
+--- zapytania do API ---
+

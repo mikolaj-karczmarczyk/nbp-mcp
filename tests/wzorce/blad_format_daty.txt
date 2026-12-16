@@ -1,0 +1,4 @@
+data_od musi mieć format RRRR-MM-DD (np. 2026-03-13), podano: '13.03.2025'.
+
+--- zapytania do API ---
+

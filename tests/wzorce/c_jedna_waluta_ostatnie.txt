@@ -1,0 +1,7 @@
+EUR euro – tabela C, PLN za 1 jednostkę waluty (kupno/sprzedaż), 3 notowania:
+2026-12-11 (345/C/NBP/2026, notowanie 2026-12-10): kupno 3.7312, sprzedaż 3.7523
+2026-12-14 (348/C/NBP/2026, notowanie 2026-12-11): kupno 3.7333, sprzedaż 3.7544
+2026-12-15 (349/C/NBP/2026, notowanie 2026-12-14): kupno 3.7340, sprzedaż 3.7551
+
+--- zapytania do API ---
+exchangerates/tables/c/last/3

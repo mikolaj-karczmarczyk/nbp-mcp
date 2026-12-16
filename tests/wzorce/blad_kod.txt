@@ -1,0 +1,4 @@
+Kod waluty musi składać się z trzech liter (ISO 4217, np. EUR), podano: 'EURO'.
+
+--- zapytania do API ---
+

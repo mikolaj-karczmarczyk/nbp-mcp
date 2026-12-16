@@ -1,0 +1,4 @@
+Parametr ostatnie wyklucza się z datami – podaj albo ostatnie=N, albo data_od/data_do.
+
+--- zapytania do API ---
+

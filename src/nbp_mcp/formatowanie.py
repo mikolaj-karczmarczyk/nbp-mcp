@@ -1,0 +1,193 @@
+"""Formatowanie odpowiedzi narzędzi MCP: listy notowań, podsumowania, komunikaty o braku danych."""
+
+from datetime import date, timedelta
+from decimal import Decimal
+
+from nbp_mcp.klient import NAJWCZESNIEJSZA_DATA, NAJWCZESNIEJSZA_DATA_ZLOTO, TABELE
+
+MAKS_WIERSZY = 200
+
+def _odmien(n: int, jeden: str, dwa: str, piec: str) -> str:
+    """Polska odmiana liczebnika, np. 1 notowanie, 2–4 notowania, 5+ i 12–14 notowań."""
+    if n == 1:
+        return f"1 {jeden}"
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return f"{n} {dwa}"
+    return f"{n} {piec}"
+
+def _notowan(n: int) -> str:
+    return _odmien(n, "notowanie", "notowania", "notowań")
+
+def _kurs(w: dict, tabela: str) -> str:
+    if tabela == "C":
+        return f"kupno {w['bid']}, sprzedaż {w['ask']}"
+    return f"{w['mid']}"
+
+def _naglowek_tabeli(tabela: str, w: dict) -> str:
+    tekst = f"Tabela {tabela} nr {w['no']}, publikacja {w['effectiveDate']}"
+    if w.get("tradingDate"):
+        tekst += f" (notowanie {w['tradingDate']})"
+    return tekst
+
+def formatuj(wiersze: list[dict], tabela: str) -> str:
+    kody = list(dict.fromkeys(w["code"] for w in wiersze))
+    jednostka = "PLN za 1 jednostkę waluty (kupno/sprzedaż)" if tabela == "C" else "kurs średni w PLN"
+    linie = []
+    if len(kody) == 1 and len({w["no"] for w in wiersze}) > 1:
+        # Jedna waluta, wiele dni: zwarta lista dzień po dniu.
+        w0 = wiersze[0]
+        linie.append(f"{w0['code']} {w0['currency']} – tabela {tabela}, {jednostka}, {_notowan(len(wiersze))}:")
+        for w in wiersze:
+            opis = w["no"]
+            if w.get("tradingDate"):
+                opis += f", notowanie {w['tradingDate']}"
+            linie.append(f"{w['effectiveDate']} ({opis}): {_kurs(w, tabela)}")
+        return "\n".join(linie)
+    # W pozostałych przypadkach grupujemy według tabeli (numeru i daty publikacji).
+    biezacy = None
+    for w in wiersze:
+        if w["no"] != biezacy:
+            biezacy = w["no"]
+            if linie:
+                linie.append("")
+            linie.append(f"{_naglowek_tabeli(tabela, w)} – {jednostka}:")
+        linie.append(f"{w['code']} {w['currency']}: {_kurs(w, tabela)}")
+    return "\n".join(linie)
+
+def _statystyki(nazwa: str, wiersze: list[dict], pole: str, miejsca: int = 6) -> list[str]:
+    """Min, max, średnia (zaokrąglona do `miejsca`), pierwsza i ostatnia wartość z datami."""
+    wartosci = [(w[pole], w) for w in wiersze]
+    mn = min(wartosci, key=lambda x: x[0])
+    mx = max(wartosci, key=lambda x: x[0])
+    srednia = (sum(v for v, _ in wartosci) / len(wartosci)).quantize(Decimal(1).scaleb(-miejsca))
+    pierwszy, ostatni = wartosci[0], wartosci[-1]
+
+    def kiedy(w: dict) -> str:
+        # Numer tabeli tylko, gdy jest (ceny złota go nie mają).
+        return f"{w['effectiveDate']}, {w['no']}" if w.get("no") else w["effectiveDate"]
+
+    return [
+        f"  {nazwa}: min {mn[0]} ({mn[1]['effectiveDate']}), max {mx[0]} ({mx[1]['effectiveDate']}), "
+        f"średnia {srednia}",
+        f"  {nazwa}: pierwszy {pierwszy[0]} ({kiedy(pierwszy[1])}), "
+        f"ostatni {ostatni[0]} ({kiedy(ostatni[1])})",
+    ]
+
+def podsumuj(wiersze: list[dict], tabela: str) -> str:
+    linie = [
+        f"Wynik ma {_odmien(len(wiersze), 'wiersz', 'wiersze', 'wierszy')} (więcej niż {MAKS_WIERSZY}), dlatego zamiast pełnej listy "
+        f"podaję podsumowanie osobno dla każdej waluty (tabela {tabela}, "
+        f"od {wiersze[0]['effectiveDate']} do {wiersze[-1]['effectiveDate']}). "
+        "Średnia zaokrąglona do 6 miejsc; pozostałe kursy dokładnie jak w NBP. "
+        "Aby zobaczyć pełne dane, zawęź zakres dat lub listę walut."
+    ]
+    grupy: dict[str, list[dict]] = {}
+    for w in wiersze:
+        grupy.setdefault(w["code"], []).append(w)
+    for kod, grupa in grupy.items():
+        linie.append("")
+        linie.append(f"{kod} {grupa[-1]['currency']} – {_notowan(len(grupa))}:")
+        if tabela == "C":
+            linie += _statystyki("kupno", grupa, "bid")
+            linie += _statystyki("sprzedaż", grupa, "ask")
+        else:
+            linie += _statystyki("kurs średni", grupa, "mid")
+    return "\n".join(linie)
+
+def _komunikat_brak_okres(
+    co: str,
+    od,
+    do,
+    ostatnie,
+    *,
+    biezaca: str,
+    ostatnia: str,
+    najwczesniejsza: date = NAJWCZESNIEJSZA_DATA,
+    margines_dni: int = 4,
+    powody_dodatkowe: tuple[str, ...] = (),
+    dzisiaj_powod: str = "dzisiejsza tabela może być jeszcze nieopublikowana",
+) -> str:
+    """Wspólny komunikat dla 404: przyczyny i gotowy zakres dat w podpowiedzi.
+
+    co – czego brakuje (dopełniacz), np. "tabeli A", "ceny złota";
+    biezaca – co zwraca zapytanie bez dat, np. "bieżącej tabeli A";
+    ostatnia – co zwraca ostatnie=1, np. "ostatnią opublikowaną tabelę".
+    """
+    if od is None and ostatnie is None:
+        return f"NBP nie zwrócił {biezaca}. Spróbuj ponownie lub użyj ostatnie=1."
+    if ostatnie is not None:
+        return f"Brak notowań {co}."
+    if do is None or do == od:
+        kiedy = f"z dnia {od.isoformat()}"
+    else:
+        kiedy = f"w okresie {od.isoformat()} – {do.isoformat()}"
+    koniec = do or od
+    dzisiaj = koniec == date.today()
+    powody = ["dzień wolny od pracy (weekend lub święto)", *powody_dodatkowe]
+    if dzisiaj:
+        powody.append(dzisiaj_powod)
+    # Podpowiadamy zakres wokół żądanych dat, przycięty do dostępnych danych
+    # (od najwcześniejszej daty do dzisiaj).
+    margines = timedelta(days=margines_dni)
+    zakres_od = max(od - margines, najwczesniejsza).isoformat()
+    zakres_do = min(koniec + margines, date.today()).isoformat()
+    podpowiedz = (
+        f'podaj szerszy zakres, np. data_od="{zakres_od}", data_do="{zakres_do}", '
+        "aby zobaczyć najbliższe notowania"
+    )
+    if dzisiaj:
+        podpowiedz = f"użyj ostatnie=1, aby dostać {ostatnia}, albo " + podpowiedz
+    return f"Brak notowań {co} {kiedy}. Możliwe przyczyny: {'; '.join(powody)}. Podpowiedź: {podpowiedz}."
+
+def komunikat_brak_danych(tabela: str, od, do, ostatnie, kod: str | None = None) -> str:
+    co = f"kursu {kod} w tabeli {tabela}" if kod else f"tabeli {tabela}"
+    # Tabela B jest cotygodniowa – szerszy zakres w podpowiedzi i dodatkowa przyczyna.
+    return _komunikat_brak_okres(
+        co,
+        od,
+        do,
+        ostatnie,
+        biezaca=f"bieżącej {co}",
+        ostatnia="ostatnią opublikowaną tabelę",
+        margines_dni=7 if tabela == "B" else 4,
+        powody_dodatkowe=("tabela B jest publikowana raz w tygodniu (zwykle w środę)",) if tabela == "B" else (),
+    )
+
+def inne_tabele(tabela: str) -> str:
+    return " lub ".join(t for t in TABELE if t != tabela)
+
+# ---------- ceny złota ----------
+
+OPIS_ZLOTA = "Cena 1 g złota (próby 1000) wyliczona przez NBP, w PLN"
+
+def komunikat_brak_zlota(od, do, ostatnie) -> str:
+    return _komunikat_brak_okres(
+        "ceny złota",
+        od,
+        do,
+        ostatnie,
+        biezaca="bieżącej ceny złota",
+        ostatnia="ostatnią opublikowaną cenę",
+        najwczesniejsza=NAJWCZESNIEJSZA_DATA_ZLOTO,
+        dzisiaj_powod="dzisiejsza cena może być jeszcze nieopublikowana",
+    )
+
+def formatuj_zloto(wiersze: list[dict]) -> str:
+    if len(wiersze) == 1:
+        w = wiersze[0]
+        return f"Cena 1 g złota (próby 1000) wyliczona przez NBP z dnia {w['effectiveDate']}: {w['cena']} PLN"
+    linie = [f"{OPIS_ZLOTA} – {_notowan(len(wiersze))}:"]
+    linie += [f"{w['effectiveDate']}: {w['cena']}" for w in wiersze]
+    return "\n".join(linie)
+
+def podsumuj_zloto(wiersze: list[dict]) -> str:
+    return "\n".join([
+        f"Wynik ma {_odmien(len(wiersze), 'wiersz', 'wiersze', 'wierszy')} (więcej niż {MAKS_WIERSZY}), "
+        f"dlatego zamiast pełnej listy podaję podsumowanie (od {wiersze[0]['effectiveDate']} "
+        f"do {wiersze[-1]['effectiveDate']}). Średnia zaokrąglona do 2 miejsc; pozostałe ceny "
+        "dokładnie jak w NBP. Aby zobaczyć pełne dane, zawęź zakres dat.",
+        "",
+        f"{OPIS_ZLOTA} – {_notowan(len(wiersze))}:",
+        *_statystyki("cena", wiersze, "cena", miejsca=2),
+    ])
+

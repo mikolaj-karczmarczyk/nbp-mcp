@@ -1,0 +1,9 @@
+Tabela A nr 349/A/NBP/2026, publikacja 2026-12-15 – kurs średni w PLN:
+USD dolar amerykański: 3.7340
+EUR euro: 3.7340
+CHF frank szwajcarski: 1.0340
+GBP funt szterling: 1.8340
+JPY jen (Japonia): 4.4340
+
+--- zapytania do API ---
+exchangerates/tables/a

@@ -1,0 +1,4 @@
+data_od '2025-02-30' nie jest poprawną datą.
+
+--- zapytania do API ---
+

@@ -1,0 +1,4 @@
+ostatnie musi być liczbą całkowitą od 1 do 255 (podano: 256).
+
+--- zapytania do API ---
+

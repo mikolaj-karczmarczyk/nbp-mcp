@@ -1,0 +1,7 @@
+Tabela B nr 071/B/NBP/2025, publikacja 2025-03-12 – kurs średni w PLN:
+AFN afgani (Afganistan): 1.4824
+MNT tugrik (Mongolia): 4.0824
+VES boliwar soberano (Wenezuela): 3.9824
+
+--- zapytania do API ---
+exchangerates/tables/b/2025-03-12

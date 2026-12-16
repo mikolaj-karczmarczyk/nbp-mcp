@@ -1,0 +1,24 @@
+Wynik ma 215 wierszy (więcej niż 200), dlatego zamiast pełnej listy podaję podsumowanie osobno dla każdej waluty (tabela A, od 2025-01-01 do 2025-02-28). Średnia zaokrąglona do 6 miejsc; pozostałe kursy dokładnie jak w NBP. Aby zobaczyć pełne dane, zawęź zakres dat lub listę walut.
+
+USD dolar amerykański – 43 notowania:
+  kurs średni: min 3.7334 (2025-01-01), max 3.7740 (2025-02-28), średnia 3.753960
+  kurs średni: pierwszy 3.7334 (2025-01-01, 001/A/NBP/2025), ostatni 3.7740 (2025-02-28, 059/A/NBP/2025)
+
+EUR euro – 43 notowania:
+  kurs średni: min 3.7334 (2025-01-01), max 3.7740 (2025-02-28), średnia 3.753960
+  kurs średni: pierwszy 3.7334 (2025-01-01, 001/A/NBP/2025), ostatni 3.7740 (2025-02-28, 059/A/NBP/2025)
+
+CHF frank szwajcarski – 43 notowania:
+  kurs średni: min 1.0334 (2025-01-01), max 1.0740 (2025-02-28), średnia 1.053960
+  kurs średni: pierwszy 1.0334 (2025-01-01, 001/A/NBP/2025), ostatni 1.0740 (2025-02-28, 059/A/NBP/2025)
+
+GBP funt szterling – 43 notowania:
+  kurs średni: min 1.8334 (2025-01-01), max 1.8740 (2025-02-28), średnia 1.853960
+  kurs średni: pierwszy 1.8334 (2025-01-01, 001/A/NBP/2025), ostatni 1.8740 (2025-02-28, 059/A/NBP/2025)
+
+JPY jen (Japonia) – 43 notowania:
+  kurs średni: min 4.4334 (2025-01-01), max 4.4740 (2025-02-28), średnia 4.453960
+  kurs średni: pierwszy 4.4334 (2025-01-01, 001/A/NBP/2025), ostatni 4.4740 (2025-02-28, 059/A/NBP/2025)
+
+--- zapytania do API ---
+exchangerates/tables/a/2025-01-01/2025-02-28

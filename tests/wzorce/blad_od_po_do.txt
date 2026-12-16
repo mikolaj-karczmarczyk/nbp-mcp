@@ -1,0 +1,4 @@
+data_od (2025-03-13) nie może być późniejsza niż data_do (2025-03-01).
+
+--- zapytania do API ---
+

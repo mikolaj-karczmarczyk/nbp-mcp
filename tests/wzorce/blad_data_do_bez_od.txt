@@ -1,0 +1,4 @@
+Podano data_do bez data_od – dla zakresu podaj obie daty, dla jednego dnia samą data_od.
+
+--- zapytania do API ---
+

@@ -1,0 +1,4 @@
+Cena 1 g złota (próby 1000) wyliczona przez NBP z dnia 2026-12-15: 393.4000 PLN
+
+--- zapytania do API ---
+cenyzlota

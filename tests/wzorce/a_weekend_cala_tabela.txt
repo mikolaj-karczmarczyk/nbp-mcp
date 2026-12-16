@@ -1,0 +1,4 @@
+Brak notowań tabeli A z dnia 2025-03-15. Możliwe przyczyny: dzień wolny od pracy (weekend lub święto). Podpowiedź: podaj szerszy zakres, np. data_od="2025-03-11", data_do="2025-03-19", aby zobaczyć najbliższe notowania.
+
+--- zapytania do API ---
+exchangerates/tables/a/2025-03-15

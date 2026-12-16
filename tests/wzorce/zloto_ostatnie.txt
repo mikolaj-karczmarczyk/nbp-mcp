@@ -1,0 +1,9 @@
+Cena 1 g złota (próby 1000) wyliczona przez NBP, w PLN – 5 notowań:
+2026-12-09: 392.9800
+2026-12-10: 393.0500
+2026-12-11: 393.1200
+2026-12-14: 393.3300
+2026-12-15: 393.4000
+
+--- zapytania do API ---
+cenyzlota/last/5

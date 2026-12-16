@@ -1,0 +1,9 @@
+Wynik ma 522 wiersze (więcej niż 200), dlatego zamiast pełnej listy podaję podsumowanie (od 2023-01-02 do 2024-12-31). Średnia zaokrąglona do 2 miejsc; pozostałe ceny dokładnie jak w NBP. Aby zobaczyć pełne dane, zawęź zakres dat.
+
+Cena 1 g złota (próby 1000) wyliczona przez NBP, w PLN – 522 notowania:
+  cena: min 390.0000 (2023-09-14), max 399.9500 (2024-11-14), średnia 394.91
+  cena: pierwszy 392.0900 (2023-01-02), ostatni 393.2700 (2024-12-31)
+
+--- zapytania do API ---
+cenyzlota/2023-01-01/2024-01-02
+cenyzlota/2024-01-03/2024-12-31

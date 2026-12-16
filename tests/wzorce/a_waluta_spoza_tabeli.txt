@@ -1,0 +1,5 @@
+Waluty MNT nie ma w tabeli A – może być w tabeli B lub C.
+
+--- zapytania do API ---
+exchangerates/rates/a/mnt
+exchangerates/tables/a

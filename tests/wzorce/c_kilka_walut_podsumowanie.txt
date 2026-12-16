@@ -1,0 +1,17 @@
+Wynik ma 258 wierszy (więcej niż 200), dlatego zamiast pełnej listy podaję podsumowanie osobno dla każdej waluty (tabela C, od 2025-01-01 do 2025-06-30). Średnia zaokrąglona do 6 miejsc; pozostałe kursy dokładnie jak w NBP. Aby zobaczyć pełne dane, zawęź zakres dat lub listę walut.
+
+USD dolar amerykański – 129 notowań:
+  kupno: min 3.7009 (2025-04-07), max 3.7985 (2025-04-04), średnia 3.748973
+  kupno: pierwszy 3.7334 (2025-01-01, 001/C/NBP/2025), ostatni 3.7597 (2025-06-30, 181/C/NBP/2025)
+  sprzedaż: min 3.7003 (2025-03-07), max 3.7993 (2025-03-06), średnia 3.753843
+  sprzedaż: pierwszy 3.7545 (2025-01-01, 001/C/NBP/2025), ostatni 3.7808 (2025-06-30, 181/C/NBP/2025)
+
+EUR euro – 129 notowań:
+  kupno: min 3.7009 (2025-04-07), max 3.7985 (2025-04-04), średnia 3.748973
+  kupno: pierwszy 3.7334 (2025-01-01, 001/C/NBP/2025), ostatni 3.7597 (2025-06-30, 181/C/NBP/2025)
+  sprzedaż: min 3.7003 (2025-03-07), max 3.7993 (2025-03-06), średnia 3.753843
+  sprzedaż: pierwszy 3.7545 (2025-01-01, 001/C/NBP/2025), ostatni 3.7808 (2025-06-30, 181/C/NBP/2025)
+
+--- zapytania do API ---
+exchangerates/tables/c/2025-01-01/2025-04-03
+exchangerates/tables/c/2025-04-04/2025-06-30

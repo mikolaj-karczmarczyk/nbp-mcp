@@ -1,0 +1,27 @@
+Tabela A nr 343/A/NBP/2026, publikacja 2026-12-09 – kurs średni w PLN:
+USD dolar amerykański: 3.7298
+EUR euro: 3.7298
+CHF frank szwajcarski: 1.0298
+
+Tabela A nr 344/A/NBP/2026, publikacja 2026-12-10 – kurs średni w PLN:
+USD dolar amerykański: 3.7305
+EUR euro: 3.7305
+CHF frank szwajcarski: 1.0305
+
+Tabela A nr 345/A/NBP/2026, publikacja 2026-12-11 – kurs średni w PLN:
+USD dolar amerykański: 3.7312
+EUR euro: 3.7312
+CHF frank szwajcarski: 1.0312
+
+Tabela A nr 348/A/NBP/2026, publikacja 2026-12-14 – kurs średni w PLN:
+USD dolar amerykański: 3.7333
+EUR euro: 3.7333
+CHF frank szwajcarski: 1.0333
+
+Tabela A nr 349/A/NBP/2026, publikacja 2026-12-15 – kurs średni w PLN:
+USD dolar amerykański: 3.7340
+EUR euro: 3.7340
+CHF frank szwajcarski: 1.0340
+
+--- zapytania do API ---
+exchangerates/tables/a/last/5
