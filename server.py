@@ -14,10 +14,12 @@ NBP_API = "https://api.nbp.pl/api"
 
 TABELE = ("A", "B", "C")
 NAJWCZESNIEJSZA_DATA = date(2002, 1, 2)
+NAJWCZESNIEJSZA_DATA_ZLOTO = date(2013, 1, 2)
 # Limity NBP: zakres dat w jednym zapytaniu (liczony włącznie, z zapasem)
 # i maksymalna liczba wyników dla /last/{N}.
 LIMIT_DNI_TABLES = 93
 LIMIT_DNI_RATES = 367
+LIMIT_DNI_ZLOTO = 367
 LIMIT_OSTATNIE = 255
 MAKS_WIERSZY = 200
 
@@ -33,20 +35,54 @@ class BrakDanych(Exception):
 # ---------- walidacja ----------
 
 
-def _parsuj_date(tekst: str, nazwa: str) -> date:
+def _parsuj_date(
+    tekst: str,
+    nazwa: str,
+    najwczesniejsza: date = NAJWCZESNIEJSZA_DATA,
+    co: str = "kursy",
+    czego: str = "kursów",
+) -> date:
+    """Parsuje datę RRRR-MM-DD z zakresu najwczesniejsza…dziś (co/czego – do komunikatów)."""
     if not isinstance(tekst, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", tekst):
         raise BladNBP(f"{nazwa} musi mieć format RRRR-MM-DD (np. 2026-03-13), podano: {tekst!r}.")
     try:
         d = date.fromisoformat(tekst)
     except ValueError:
         raise BladNBP(f"{nazwa} {tekst!r} nie jest poprawną datą.") from None
-    if d < NAJWCZESNIEJSZA_DATA:
+    if d < najwczesniejsza:
         raise BladNBP(
-            f"{nazwa} {tekst} jest zbyt wczesna – API NBP udostępnia kursy od 2002-01-02."
+            f"{nazwa} {tekst} jest zbyt wczesna – API NBP udostępnia {co} od {najwczesniejsza.isoformat()}."
         )
     if d > date.today():
-        raise BladNBP(f"{nazwa} {tekst} jest z przyszłości – NBP nie publikuje kursów z wyprzedzeniem.")
+        raise BladNBP(f"{nazwa} {tekst} jest z przyszłości – NBP nie publikuje {czego} z wyprzedzeniem.")
     return d
+
+
+def _waliduj_okres(
+    data_od,
+    data_do,
+    ostatnie,
+    najwczesniejsza: date = NAJWCZESNIEJSZA_DATA,
+    co: str = "kursy",
+    czego: str = "kursów",
+) -> tuple[date | None, date | None]:
+    """Wspólna walidacja dat i parametru ostatnie. Zwraca (od, do); sama data_od → do = od."""
+    if ostatnie is not None and (data_od is not None or data_do is not None):
+        raise BladNBP(
+            "Parametr ostatnie wyklucza się z datami – podaj albo ostatnie=N, albo data_od/data_do."
+        )
+    if ostatnie is not None:
+        if isinstance(ostatnie, bool) or not isinstance(ostatnie, int) or not 1 <= ostatnie <= LIMIT_OSTATNIE:
+            raise BladNBP(f"ostatnie musi być liczbą całkowitą od 1 do {LIMIT_OSTATNIE} (podano: {ostatnie!r}).")
+    if data_do is not None and data_od is None:
+        raise BladNBP("Podano data_do bez data_od – dla zakresu podaj obie daty, dla jednego dnia samą data_od.")
+    od = _parsuj_date(data_od, "data_od", najwczesniejsza, co, czego) if data_od is not None else None
+    do = _parsuj_date(data_do, "data_do", najwczesniejsza, co, czego) if data_do is not None else None
+    if od and do and od > do:
+        raise BladNBP(f"data_od ({od}) nie może być późniejsza niż data_do ({do}).")
+    if od and do is None:
+        do = od
+    return od, do
 
 
 def _waliduj_kody(kody: list[str] | str | None) -> list[str] | None:
@@ -70,8 +106,11 @@ def _waliduj_kody(kody: list[str] | str | None) -> list[str] | None:
 
 
 async def _pobierz(client: httpx2.AsyncClient, sciezka: str):
-    """Jedno zapytanie do API NBP. Kursy jako Decimal – dokładnie tak, jak podał NBP."""
-    url = f"{NBP_API}/exchangerates/{sciezka}/?format=json"
+    """Jedno zapytanie do API NBP (sciezka względem /api, np. "exchangerates/tables/a").
+
+    Liczby jako Decimal – dokładnie tak, jak podał NBP.
+    """
+    url = f"{NBP_API}/{sciezka}/?format=json"
     try:
         odpowiedz = await client.get(url, timeout=30)
     except httpx2.HTTPError as e:
@@ -228,17 +267,23 @@ def _formatuj(wiersze: list[dict], tabela: str) -> str:
     return "\n".join(linie)
 
 
-def _statystyki(nazwa: str, wiersze: list[dict], pole: str) -> list[str]:
+def _statystyki(nazwa: str, wiersze: list[dict], pole: str, miejsca: int = 6) -> list[str]:
+    """Min, max, średnia (zaokrąglona do `miejsca`), pierwsza i ostatnia wartość z datami."""
     wartosci = [(w[pole], w) for w in wiersze]
     mn = min(wartosci, key=lambda x: x[0])
     mx = max(wartosci, key=lambda x: x[0])
-    srednia = (sum(v for v, _ in wartosci) / len(wartosci)).quantize(Decimal("0.000001"))
+    srednia = (sum(v for v, _ in wartosci) / len(wartosci)).quantize(Decimal(1).scaleb(-miejsca))
     pierwszy, ostatni = wartosci[0], wartosci[-1]
+
+    def kiedy(w: dict) -> str:
+        # Numer tabeli tylko, gdy jest (ceny złota go nie mają).
+        return f"{w['effectiveDate']}, {w['no']}" if w.get("no") else w["effectiveDate"]
+
     return [
         f"  {nazwa}: min {mn[0]} ({mn[1]['effectiveDate']}), max {mx[0]} ({mx[1]['effectiveDate']}), "
         f"średnia {srednia}",
-        f"  {nazwa}: pierwszy {pierwszy[0]} ({pierwszy[1]['effectiveDate']}, {pierwszy[1]['no']}), "
-        f"ostatni {ostatni[0]} ({ostatni[1]['effectiveDate']}, {ostatni[1]['no']})",
+        f"  {nazwa}: pierwszy {pierwszy[0]} ({kiedy(pierwszy[1])}), "
+        f"ostatni {ostatni[0]} ({kiedy(ostatni[1])})",
     ]
 
 
@@ -264,10 +309,27 @@ def _podsumuj(wiersze: list[dict], tabela: str) -> str:
     return "\n".join(linie)
 
 
-def _komunikat_brak_danych(tabela: str, od, do, ostatnie, kod: str | None = None) -> str:
-    co = f"kursu {kod} w tabeli {tabela}" if kod else f"tabeli {tabela}"
+def _komunikat_brak_okres(
+    co: str,
+    od,
+    do,
+    ostatnie,
+    *,
+    biezaca: str,
+    ostatnia: str,
+    najwczesniejsza: date = NAJWCZESNIEJSZA_DATA,
+    margines_dni: int = 4,
+    powody_dodatkowe: tuple[str, ...] = (),
+    dzisiaj_powod: str = "dzisiejsza tabela może być jeszcze nieopublikowana",
+) -> str:
+    """Wspólny komunikat dla 404: przyczyny i gotowy zakres dat w podpowiedzi.
+
+    co – czego brakuje (dopełniacz), np. "tabeli A", "ceny złota";
+    biezaca – co zwraca zapytanie bez dat, np. "bieżącej tabeli A";
+    ostatnia – co zwraca ostatnie=1, np. "ostatnią opublikowaną tabelę".
+    """
     if od is None and ostatnie is None:
-        return f"NBP nie zwrócił bieżącej {co}. Spróbuj ponownie lub użyj ostatnie=1."
+        return f"NBP nie zwrócił {biezaca}. Spróbuj ponownie lub użyj ostatnie=1."
     if ostatnie is not None:
         return f"Brak notowań {co}."
     if do is None or do == od:
@@ -276,23 +338,36 @@ def _komunikat_brak_danych(tabela: str, od, do, ostatnie, kod: str | None = None
         kiedy = f"w okresie {od.isoformat()} – {do.isoformat()}"
     koniec = do or od
     dzisiaj = koniec == date.today()
-    powody = ["dzień wolny od pracy (weekend lub święto)"]
-    if tabela == "B":
-        powody.append("tabela B jest publikowana raz w tygodniu (zwykle w środę)")
+    powody = ["dzień wolny od pracy (weekend lub święto)", *powody_dodatkowe]
     if dzisiaj:
-        powody.append("dzisiejsza tabela może być jeszcze nieopublikowana")
-    # Podpowiadamy zakres wokół żądanych dat (dla tabeli B szerszy – jest cotygodniowa),
-    # przycięty do dostępnych danych: od 2002-01-02 do dzisiaj.
-    margines = timedelta(days=7 if tabela == "B" else 4)
-    zakres_od = max(od - margines, NAJWCZESNIEJSZA_DATA).isoformat()
+        powody.append(dzisiaj_powod)
+    # Podpowiadamy zakres wokół żądanych dat, przycięty do dostępnych danych
+    # (od najwcześniejszej daty do dzisiaj).
+    margines = timedelta(days=margines_dni)
+    zakres_od = max(od - margines, najwczesniejsza).isoformat()
     zakres_do = min(koniec + margines, date.today()).isoformat()
     podpowiedz = (
         f'podaj szerszy zakres, np. data_od="{zakres_od}", data_do="{zakres_do}", '
         "aby zobaczyć najbliższe notowania"
     )
     if dzisiaj:
-        podpowiedz = "użyj ostatnie=1, aby dostać ostatnią opublikowaną tabelę, albo " + podpowiedz
+        podpowiedz = f"użyj ostatnie=1, aby dostać {ostatnia}, albo " + podpowiedz
     return f"Brak notowań {co} {kiedy}. Możliwe przyczyny: {'; '.join(powody)}. Podpowiedź: {podpowiedz}."
+
+
+def _komunikat_brak_danych(tabela: str, od, do, ostatnie, kod: str | None = None) -> str:
+    co = f"kursu {kod} w tabeli {tabela}" if kod else f"tabeli {tabela}"
+    # Tabela B jest cotygodniowa – szerszy zakres w podpowiedzi i dodatkowa przyczyna.
+    return _komunikat_brak_okres(
+        co,
+        od,
+        do,
+        ostatnie,
+        biezaca=f"bieżącej {co}",
+        ostatnia="ostatnią opublikowaną tabelę",
+        margines_dni=7 if tabela == "B" else 4,
+        powody_dodatkowe=("tabela B jest publikowana raz w tygodniu (zwykle w środę)",) if tabela == "B" else (),
+    )
 
 
 def _inne_tabele(tabela: str) -> str:
@@ -357,21 +432,7 @@ async def kursy_walut(
             raise BladNBP(f"Tabela musi być jedną z: A, B, C (podano: {tabela!r}).")
         tabela = tabela.strip().upper()
         lista_kodow = _waliduj_kody(kody)
-        if ostatnie is not None and (data_od is not None or data_do is not None):
-            raise BladNBP(
-                "Parametr ostatnie wyklucza się z datami – podaj albo ostatnie=N, albo data_od/data_do."
-            )
-        if ostatnie is not None:
-            if isinstance(ostatnie, bool) or not isinstance(ostatnie, int) or not 1 <= ostatnie <= LIMIT_OSTATNIE:
-                raise BladNBP(f"ostatnie musi być liczbą całkowitą od 1 do {LIMIT_OSTATNIE} (podano: {ostatnie!r}).")
-        if data_do is not None and data_od is None:
-            raise BladNBP("Podano data_do bez data_od – dla zakresu podaj obie daty, dla jednego dnia samą data_od.")
-        od = _parsuj_date(data_od, "data_od") if data_od is not None else None
-        do = _parsuj_date(data_do, "data_do") if data_do is not None else None
-        if od and do and od > do:
-            raise BladNBP(f"data_od ({od}) nie może być późniejsza niż data_do ({do}).")
-        if od and do is None:
-            do = od
+        od, do = _waliduj_okres(data_od, data_do, ostatnie)
 
         t = tabela.lower()
         async with httpx2.AsyncClient() as client:
@@ -399,7 +460,7 @@ async def kursy_walut(
                 async def dla_kodu(kod):
                     try:
                         return kod, await _pobierz_wiele(
-                            client, f"rates/{t}/{kod.lower()}", od, do, ostatnie, LIMIT_DNI_RATES
+                            client, f"exchangerates/rates/{t}/{kod.lower()}", od, do, ostatnie, LIMIT_DNI_RATES
                         )
                     except BrakDanych:
                         return kod, None
@@ -412,7 +473,7 @@ async def kursy_walut(
                 if bez_danych:
                     # 404 z /rates nie mówi, czy waluty nie ma w tabeli, czy brak danych z tych dni
                     # – sprawdzamy w bieżącej tabeli.
-                    biezaca = _z_tabel([await _pobierz(client, f"tables/{t}")])
+                    biezaca = _z_tabel([await _pobierz(client, f"exchangerates/tables/{t}")])
                     w_tabeli = {w["code"] for w in biezaca}
                     for kod in bez_danych:
                         (brak_danych if kod in w_tabeli else brak_kodu).append(kod)
@@ -423,7 +484,7 @@ async def kursy_walut(
                     for kod in brak_danych:
                         uwagi.append(_komunikat_brak_danych(tabela, od, do, ostatnie, kod))
             else:
-                odp = await _pobierz_wiele(client, f"tables/{t}", od, do, ostatnie, LIMIT_DNI_TABLES)
+                odp = await _pobierz_wiele(client, f"exchangerates/tables/{t}", od, do, ostatnie, LIMIT_DNI_TABLES)
                 wiersze = _z_tabel(odp)
                 if lista_kodow is not None:
                     znalezione = {w["code"] for w in wiersze}
@@ -449,6 +510,94 @@ async def kursy_walut(
         return tresc
     except BrakDanych:
         return _komunikat_brak_danych(tabela, od, do, ostatnie)
+    except BladNBP as e:
+        return str(e)
+
+
+# ---------- ceny złota ----------
+
+OPIS_ZLOTA = "Cena 1 g złota (próby 1000) wyliczona przez NBP, w PLN"
+
+
+def _komunikat_brak_zlota(od, do, ostatnie) -> str:
+    return _komunikat_brak_okres(
+        "ceny złota",
+        od,
+        do,
+        ostatnie,
+        biezaca="bieżącej ceny złota",
+        ostatnia="ostatnią opublikowaną cenę",
+        najwczesniejsza=NAJWCZESNIEJSZA_DATA_ZLOTO,
+        dzisiaj_powod="dzisiejsza cena może być jeszcze nieopublikowana",
+    )
+
+
+def _formatuj_zloto(wiersze: list[dict]) -> str:
+    if len(wiersze) == 1:
+        w = wiersze[0]
+        return f"Cena 1 g złota (próby 1000) wyliczona przez NBP z dnia {w['effectiveDate']}: {w['cena']} PLN"
+    linie = [f"{OPIS_ZLOTA} – {_notowan(len(wiersze))}:"]
+    linie += [f"{w['effectiveDate']}: {w['cena']}" for w in wiersze]
+    return "\n".join(linie)
+
+
+def _podsumuj_zloto(wiersze: list[dict]) -> str:
+    return "\n".join([
+        f"Wynik ma {_odmien(len(wiersze), 'wiersz', 'wiersze', 'wierszy')} (więcej niż {MAKS_WIERSZY}), "
+        f"dlatego zamiast pełnej listy podaję podsumowanie (od {wiersze[0]['effectiveDate']} "
+        f"do {wiersze[-1]['effectiveDate']}). Średnia zaokrąglona do 2 miejsc; pozostałe ceny "
+        "dokładnie jak w NBP. Aby zobaczyć pełne dane, zawęź zakres dat.",
+        "",
+        f"{OPIS_ZLOTA} – {_notowan(len(wiersze))}:",
+        *_statystyki("cena", wiersze, "cena", miejsca=2),
+    ])
+
+
+@mcp.tool()
+async def cena_zlota(
+    data_od: str | None = None,
+    data_do: str | None = None,
+    ostatnie: int | None = None,
+) -> str:
+    """Cena złota NBP: cena 1 grama czystego złota (próby 1000) wyliczona przez NBP, w PLN.
+
+    Dane bieżące i archiwalne, dostępne od 2013-01-02. NBP publikuje cenę w dni robocze –
+    w weekendy i dni wolne od pracy ceny nie ma. Ceny podawane są dokładnie tak,
+    jak zwraca NBP (bez zaokrąglania).
+
+    Args:
+        data_od: data w formacie RRRR-MM-DD (nie wcześniej niż 2013-01-02).
+            Sama data_od = cena z jednego dnia.
+        data_do: data w formacie RRRR-MM-DD; razem z data_od = zakres dat
+            (może być dowolnie długi – serwer dzieli go na części).
+        ostatnie: liczba ostatnich notowań (1–255). Nie łącz z datami.
+            Bez dat i bez ostatnie = bieżąca (ostatnio opublikowana) cena.
+
+    Przykłady:
+        cena_zlota()                                              – bieżąca cena złota
+        cena_zlota(data_od="2026-03-13")                          – cena z 13.03.2026
+        cena_zlota(ostatnie=5)                                    – 5 ostatnich notowań
+        cena_zlota(data_od="2025-01-01", data_do="2025-12-31")    – cały rok
+
+    Przy ponad 200 wierszach wyniku zamiast pełnej listy zwracane jest podsumowanie
+    (min, max, średnia, pierwsza i ostatnia cena z datami, liczba notowań).
+    """
+    try:
+        od, do = _waliduj_okres(
+            data_od, data_do, ostatnie, NAJWCZESNIEJSZA_DATA_ZLOTO, co="ceny złota", czego="cen złota"
+        )
+        async with httpx2.AsyncClient() as client:
+            odpowiedzi = await _pobierz_wiele(client, "cenyzlota", od, do, ostatnie, LIMIT_DNI_ZLOTO)
+        # Ujednolicamy do kluczy używanych przez _statystyki (effectiveDate).
+        wiersze = [
+            {"effectiveDate": w["data"], "cena": w["cena"]} for odpowiedz in odpowiedzi for w in odpowiedz
+        ]
+        if not wiersze:
+            return _komunikat_brak_zlota(od, do, ostatnie)
+        wiersze.sort(key=lambda w: w["effectiveDate"])
+        return _podsumuj_zloto(wiersze) if len(wiersze) > MAKS_WIERSZY else _formatuj_zloto(wiersze)
+    except BrakDanych:
+        return _komunikat_brak_zlota(od, do, ostatnie)
     except BladNBP as e:
         return str(e)
 
