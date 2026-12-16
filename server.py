@@ -309,6 +309,13 @@ async def kursy_walut(
     - C – kursy kupna i sprzedaży (wybrane waluty), publikowana w każdy dzień roboczy.
     NBP nie publikuje kursów w weekendy i dni wolne od pracy.
 
+    Kursy są podawane za 1 jednostkę waluty (tak zwraca API NBP), choć w tabelach
+    publikowanych na stronie NBP niektóre waluty (np. HUF, JPY) są podawane za 100 jednostek.
+
+    Tabela C ma dwie daty: datę notowania (dzień ustalenia kursów) i datę publikacji
+    (zwykle następny dzień roboczy). Przy pytaniu o kursy z danego dnia lub okresu
+    chodzi zwykle o daty notowania.
+
     „Dolar” bez dopowiedzenia oznacza dolara amerykańskiego (USD).
 
     Args:
@@ -318,6 +325,9 @@ async def kursy_walut(
         data_od: data w formacie RRRR-MM-DD. Sama data_od = kursy z jednego dnia.
         data_do: data w formacie RRRR-MM-DD; razem z data_od = zakres dat
             (może być dowolnie długi – serwer dzieli go na części).
+            Zakres data_od/data_do (i pojedyncza data_od) filtruje po dacie publikacji.
+            Dla tabeli C, żeby objąć notowania z danego okresu, przesuń zakres o jeden
+            dzień roboczy do przodu (nie dalej niż do dzisiaj – data z przyszłości jest odrzucana).
         ostatnie: liczba ostatnich notowań (1–255). Nie łącz z datami.
             Bez dat i bez ostatnie = bieżąca (ostatnio opublikowana) tabela.
 
