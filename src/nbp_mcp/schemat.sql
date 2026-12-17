@@ -40,8 +40,10 @@ CREATE TABLE IF NOT EXISTS dim_nbp_table (
   trading_date   TEXT REFERENCES dim_date(date),       -- tylko tabela C: dzień notowania kursów (zwykle poprzedni dzień roboczy)
   load_id        INTEGER NOT NULL REFERENCES meta_load(id),
   -- Hipoteza biznesowa (celowa): najwyżej jedna tabela danego typu dziennie.
-  -- Druga tabela tego samego typu i dnia zostanie odrzucona (przy ON CONFLICT
-  -- DO NOTHING – po cichu); loader (etap 2) powinien taki przypadek zgłaszać.
+  -- Loader używa ON CONFLICT (table_no) DO NOTHING: ponowne wstawienie tej samej
+  -- tabeli jest pomijane, a druga tabela tego samego typu z tego samego dnia
+  -- (inny table_no) narusza to UNIQUE i kończy się błędem – sygnał, że hipoteza
+  -- jest fałszywa.
   UNIQUE (table_type, effective_date),
   CHECK ((table_type = 'C') = (trading_date IS NOT NULL))
 ) STRICT;
