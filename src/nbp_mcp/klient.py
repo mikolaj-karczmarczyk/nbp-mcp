@@ -117,6 +117,7 @@ def wybierz_rates(tabela: str, lista_kodow: list[str] | None, od: date | None, d
 
 
 # ---------- ujednolicenie danych ----------
+# Starsze tabele A i C (do 2004-04-30) nie mają nazwy waluty – wtedy currency = None.
 
 
 def z_tabel(odpowiedzi: list) -> list[dict]:
@@ -130,7 +131,7 @@ def z_tabel(odpowiedzi: list) -> list[dict]:
                     "effectiveDate": tabela["effectiveDate"],
                     "tradingDate": tabela.get("tradingDate"),
                     "code": kurs["code"],
-                    "currency": kurs["currency"],
+                    "currency": kurs.get("currency"),
                     "mid": kurs.get("mid"),
                     "bid": kurs.get("bid"),
                     "ask": kurs.get("ask"),
@@ -148,7 +149,7 @@ def z_rates(odpowiedzi: list) -> list[dict]:
                 "effectiveDate": kurs["effectiveDate"],
                 "tradingDate": kurs.get("tradingDate"),
                 "code": odpowiedz["code"],
-                "currency": odpowiedz["currency"],
+                "currency": odpowiedz.get("currency"),
                 "mid": kurs.get("mid"),
                 "bid": kurs.get("bid"),
                 "ask": kurs.get("ask"),

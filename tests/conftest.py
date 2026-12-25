@@ -25,6 +25,10 @@ WALUTY = {
     "b": {"AFN": "afgani (Afganistan)", "MNT": "tugrik (Mongolia)", "VES": "boliwar soberano (Wenezuela)"},
     "c": {"USD": "dolar amerykański", "EUR": "euro", "CHF": "frank szwajcarski", "GBP": "funt szterling"},
 }
+# Jak w prawdziwym API: tabele A i C do 2004-04-30 mają stary format (country i symbol
+# zamiast currency), a do 2002-02-28 także powtórzony kod EUR (wpis na kraj, tylko w /tables).
+STARY_FORMAT_DO = date(2004, 4, 30)
+POWTORZENIA_EUR_DO = date(2002, 2, 28)
 LIMITY = {"tables": 93, "rates": 367, "cenyzlota": 367}
 
 DATA = r"(\d{4}-\d{2}-\d{2})"
@@ -67,6 +71,21 @@ def _kurs(tabela: str, kod: str, d: date) -> dict:
     return {"mid": _wartosc(kod, d)}
 
 
+def _stary_format(tabela: str, d: date) -> bool:
+    return tabela in ("a", "c") and d <= STARY_FORMAT_DO
+
+
+def _kursy_tabeli(tabela: str, d: date) -> list[dict]:
+    """Pole rates jednej tabeli z /tables."""
+    if not _stary_format(tabela, d):
+        return [{"currency": nazwa, "code": kod, **_kurs(tabela, kod, d)} for kod, nazwa in WALUTY[tabela].items()]
+    kursy = []
+    for kod in WALUTY[tabela]:
+        kraje = ("RFN", "UGW") if kod == "EUR" and d <= POWTORZENIA_EUR_DO else (f"kraj {kod}",)
+        kursy += [{"country": kraj, "symbol": "000", "code": kod, **_kurs(tabela, kod, d)} for kraj in kraje]
+    return kursy
+
+
 def _wybierz_dni(tabela: str | None, reszta: str, rodzaj: str) -> list[date]:
     """Interpretuje końcówkę ścieżki: "", /{data}, /{od}/{do}, /last/{n}."""
     if reszta == "":
@@ -96,9 +115,7 @@ def odpowiedz_api(sciezka: str):
             tabela = {"table": t.upper(), "no": _numer(t, d), "effectiveDate": d.isoformat()}
             if t == "c":
                 tabela["tradingDate"] = _poprzedni_roboczy(d).isoformat()
-            tabela["rates"] = [
-                {"currency": nazwa, "code": kod, **_kurs(t, kod, d)} for kod, nazwa in WALUTY[t].items()
-            ]
+            tabela["rates"] = _kursy_tabeli(t, d)
             wynik.append(tabela)
         return wynik
     if m := re.fullmatch(r"exchangerates/rates/([abc])/([a-z]{3})(.*)", sciezka):
@@ -107,10 +124,12 @@ def odpowiedz_api(sciezka: str):
         dni = _wybierz_dni(t, reszta, "rates")
         if kod not in WALUTY[t] or not dni:
             raise BrakDanych()
-        # Jak w NBP: /rates/c nie podaje tradingDate.
+        # Jak w NBP: /rates/c nie podaje tradingDate, a o nazwie waluty dla całej
+        # odpowiedzi decyduje format pierwszego dnia.
+        opis = {"country": f"kraj {kod}", "symbol": "000"} if _stary_format(t, dni[0]) else {"currency": WALUTY[t][kod]}
         return {
             "table": t.upper(),
-            "currency": WALUTY[t][kod],
+            **opis,
             "code": kod,
             "rates": [{"no": _numer(t, d), "effectiveDate": d.isoformat(), **_kurs(t, kod, d)} for d in dni],
         }

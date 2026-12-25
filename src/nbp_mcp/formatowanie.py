@@ -23,6 +23,14 @@ def _kurs(w: dict, tabela: str) -> str:
         return f"kupno {w['bid']}, sprzedaż {w['ask']}"
     return f"{w['mid']}"
 
+def _waluta(kod: str, nazwa: str | None) -> str:
+    """Kod z nazwą waluty albo sam kod, gdy API nie podało nazwy (starsze tabele A i C)."""
+    return f"{kod} {nazwa}" if nazwa else kod
+
+def _ostatnia_nazwa(wiersze: list[dict]) -> str | None:
+    """Ostatnia znana nazwa waluty w wierszach jednej waluty; None, gdy nie ma jej żaden wiersz."""
+    return next((w["currency"] for w in reversed(wiersze) if w["currency"]), None)
+
 def _naglowek_tabeli(tabela: str, w: dict) -> str:
     tekst = f"Tabela {tabela} nr {w['no']}, publikacja {w['effectiveDate']}"
     if w.get("tradingDate"):
@@ -35,8 +43,8 @@ def formatuj(wiersze: list[dict], tabela: str) -> str:
     linie = []
     if len(kody) == 1 and len({w["no"] for w in wiersze}) > 1:
         # Jedna waluta, wiele dni: zwarta lista dzień po dniu.
-        w0 = wiersze[0]
-        linie.append(f"{w0['code']} {w0['currency']} – tabela {tabela}, {jednostka}, {_notowan(len(wiersze))}:")
+        waluta = _waluta(wiersze[0]["code"], _ostatnia_nazwa(wiersze))
+        linie.append(f"{waluta} – tabela {tabela}, {jednostka}, {_notowan(len(wiersze))}:")
         for w in wiersze:
             opis = w["no"]
             if w.get("tradingDate"):
@@ -51,7 +59,7 @@ def formatuj(wiersze: list[dict], tabela: str) -> str:
             if linie:
                 linie.append("")
             linie.append(f"{_naglowek_tabeli(tabela, w)} – {jednostka}:")
-        linie.append(f"{w['code']} {w['currency']}: {_kurs(w, tabela)}")
+        linie.append(f"{_waluta(w['code'], w['currency'])}: {_kurs(w, tabela)}")
     return "\n".join(linie)
 
 def _statystyki(nazwa: str, wiersze: list[dict], pole: str, miejsca: int = 6) -> list[str]:
@@ -86,7 +94,7 @@ def podsumuj(wiersze: list[dict], tabela: str) -> str:
         grupy.setdefault(w["code"], []).append(w)
     for kod, grupa in grupy.items():
         linie.append("")
-        linie.append(f"{kod} {grupa[-1]['currency']} – {_notowan(len(grupa))}:")
+        linie.append(f"{_waluta(kod, _ostatnia_nazwa(grupa))} – {_notowan(len(grupa))}:")
         if tabela == "C":
             linie += _statystyki("kupno", grupa, "bid")
             linie += _statystyki("sprzedaż", grupa, "ask")

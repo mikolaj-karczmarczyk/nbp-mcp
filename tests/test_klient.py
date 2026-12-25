@@ -10,6 +10,7 @@ import pytest
 
 import server
 from nbp_mcp import klient
+from nbp_mcp.formatowanie import formatuj, podsumuj
 from nbp_mcp.klient import (
     LIMIT_DNI_RATES,
     LIMIT_DNI_TABLES,
@@ -208,6 +209,116 @@ def test_kursy_walut_tabela_c_tylko_tables(api, argumenty):
     assert api, "brak zapytań do API"
     assert all(s.startswith("exchangerates/tables/c") for s in api), api
     assert "notowanie" in tekst  # data notowania (tradingDate) dostępna tylko z /tables
+
+
+# ---------- stary format: tabele A i C do 2004-04-30 bez nazwy waluty ----------
+
+
+@pytest.mark.parametrize(("tabela", "pola"), [("a", ["mid"]), ("c", ["bid", "ask"])])
+def test_z_tabel_stary_format(api, tabela, pola):
+    odpowiedz = asyncio.run(klient.pobierz(None, f"exchangerates/tables/{tabela}/2002-01-02"))
+    assert all("currency" not in kurs for kurs in odpowiedz[0]["rates"])
+    wiersze = klient.z_tabel([odpowiedz])
+    assert all(w["currency"] is None for w in wiersze)
+    euro = [w for w in wiersze if w["code"] == "EUR"]
+    assert len(euro) == 2  # powtórzenia (wpis na kraj) zostają, klient ich nie scala
+    assert euro[0] == euro[1]
+    assert all(isinstance(euro[0][pole], Decimal) for pole in pola)
+
+
+def test_z_rates_stary_format(api):
+    odpowiedz = asyncio.run(klient.pobierz(None, "exchangerates/rates/a/usd/2002-01-02"))
+    assert "currency" not in odpowiedz
+    (wiersz,) = klient.z_rates([odpowiedz])
+    assert (wiersz["code"], wiersz["currency"]) == ("USD", None)
+
+
+@pytest.mark.parametrize(
+    ("argumenty", "poczatki"),
+    [
+        ({"tabela": "A"}, ["USD", "EUR", "EUR", "CHF", "GBP", "JPY"]),
+        ({"tabela": "C"}, ["USD", "EUR", "EUR", "CHF", "GBP"]),
+        ({"tabela": "A", "kody": ["USD"]}, ["USD"]),  # przez /rates
+        ({"tabela": "B"}, ["AFN afgani (Afganistan)", "MNT tugrik (Mongolia)",
+                           "VES boliwar soberano (Wenezuela)"]),  # tabela B zawsze ma nazwy
+    ],
+)
+def test_kursy_walut_stary_format_jeden_dzien(api, argumenty, poczatki):
+    tekst = asyncio.run(server.kursy_walut(data_od="2002-01-02", **argumenty))
+    _naglowek, *linie = tekst.splitlines()
+    assert [linia.split(":")[0] for linia in linie] == poczatki
+
+
+def test_lista_dni_bez_zadnej_nazwy_sam_kod(api):
+    tekst = asyncio.run(server.kursy_walut(kody=["USD"], data_od="2003-01-02", data_do="2003-01-10"))
+    assert tekst.splitlines()[0] == "USD – tabela A, kurs średni w PLN, 7 notowań:"
+
+
+def test_podsumowanie_bez_zadnej_nazwy_sam_kod(api):
+    tekst = asyncio.run(server.kursy_walut(kody=["USD"], data_od="2003-01-02", data_do="2003-12-31"))
+    assert _naglowki_grup(tekst) == ["USD – 260 notowań:"]
+
+
+def _naglowki_grup(podsumowanie: str) -> list[str]:
+    """Nagłówki walut w podsumowaniu: linie zaraz po pustej linii."""
+    return [linia for poprzednia, linia in pairwise(podsumowanie.splitlines()) if poprzednia == ""]
+
+
+def test_przez_granice_formatow_tabela_c_lista_dni(api):
+    tekst = asyncio.run(server.kursy_walut(tabela="C", kody=["EUR"], data_od="2004-04-29", data_do="2004-05-05"))
+    assert api == ["exchangerates/tables/c/2004-04-29/2004-05-05"]
+    naglowek, *linie = tekst.splitlines()
+    assert naglowek == "EUR euro – tabela C, PLN za 1 jednostkę waluty (kupno/sprzedaż), 5 notowań:"
+    assert [linia[:10] for linia in linie] == ["2004-04-29", "2004-04-30", "2004-05-03", "2004-05-04", "2004-05-05"]
+
+
+@pytest.mark.parametrize(
+    ("argumenty", "oczekiwane"),
+    [
+        ({"tabela": "C", "kody": ["USD", "EUR"]}, ["USD dolar amerykański", "EUR euro"]),
+        ({"tabela": "A"}, ["USD dolar amerykański", "EUR euro", "CHF frank szwajcarski",
+                           "GBP funt szterling", "JPY jen (Japonia)"]),
+    ],
+)
+def test_przez_granice_formatow_podsumowanie_jedna_grupa_na_walute(api, argumenty, oczekiwane):
+    tekst = asyncio.run(server.kursy_walut(data_od="2004-01-01", data_do="2004-08-31", **argumenty))
+    # 174 dni robocze w zakresie: żadna grupa nie jest rozbita na wiersze z nazwą i bez nazwy.
+    assert _naglowki_grup(tekst) == [f"{waluta} – 174 notowania:" for waluta in oczekiwane]
+
+
+def test_przez_granice_formatow_rates_ponad_367_dni(api):
+    tekst = asyncio.run(server.kursy_walut(kody=["USD"], data_od="2004-01-01", data_do="2005-06-30"))
+    assert sorted(api) == [
+        "exchangerates/rates/a/usd/2004-01-01/2005-01-01",  # zaczyna się w starym formacie: bez nazwy
+        "exchangerates/rates/a/usd/2005-01-02/2005-06-30",  # z nazwą
+    ]
+    assert _naglowki_grup(tekst) == ["USD dolar amerykański – 391 notowań:"]
+
+
+@pytest.mark.parametrize(
+    ("nazwy", "oczekiwana"),
+    [
+        (["stara", "nowa"], "XYZ nowa"),
+        (["stara", None], "XYZ stara"),  # brak nazwy w ostatnim wierszu nie kasuje znanej
+        ([None, None], "XYZ"),
+    ],
+)
+def test_naglowek_ostatnia_znana_nazwa(nazwy, oczekiwana):
+    wiersze = [
+        {"no": f"{i}/A/NBP/2004", "effectiveDate": f"2004-05-0{i}", "tradingDate": None,
+         "code": "XYZ", "currency": nazwa, "mid": Decimal("1.5")}
+        for i, nazwa in enumerate(nazwy, start=4)
+    ]
+    assert formatuj(wiersze, "A").startswith(f"{oczekiwana} – tabela A")
+    assert _naglowki_grup(podsumuj(wiersze, "A")) == [f"{oczekiwana} – 2 notowania:"]
+
+
+def test_naglowek_listy_dni_gdy_brak_pierwszej_z_podanych_walut(api):
+    """Kod w nagłówku pochodzi z danych, nie z listy walut podanej przez użytkownika."""
+    tekst = asyncio.run(server.kursy_walut(kody=["HRK", "eur"], data_od="2025-03-10", data_do="2025-03-14"))
+    assert tekst.splitlines()[0] == "EUR euro – tabela A, kurs średni w PLN, 5 notowań:"
+    _lista, uwagi = tekst.split("\n\nUwagi:\n")
+    assert uwagi.startswith("Waluty HRK nie ma w tabeli A")
 
 
 # ---------- cena złota ----------
