@@ -25,6 +25,10 @@ class BladNBP(Exception):
     """Błąd z czytelnym komunikatem dla użytkownika (nie wychodzi poza narzędzie)."""
 
 
+class BladPrzejsciowy(BladNBP):
+    """Błąd sieci (w tym timeout) albo 5xx – ponowienie zapytania może pomóc (ponawia tylko loader)."""
+
+
 class BrakDanych(Exception):
     """NBP zwrócił 404 – brak danych dla zapytania."""
 
@@ -41,14 +45,15 @@ async def pobierz(client: httpx2.AsyncClient, sciezka: str):
     try:
         odpowiedz = await client.get(url, timeout=30)
     except httpx2.HTTPError as e:
-        raise BladNBP(f"Nie udało się połączyć z API NBP ({type(e).__name__}). Spróbuj ponownie później.") from None
+        raise BladPrzejsciowy(f"Nie udało się połączyć z API NBP ({type(e).__name__}). Spróbuj ponownie później.") from None
     if odpowiedz.status_code == 404:
         raise BrakDanych()
     if odpowiedz.status_code == 400:
         opis = odpowiedz.text.strip()[:200]
         raise BladNBP(f"API NBP odrzuciło zapytanie jako błędne lub przekraczające limit: {opis}")
     if odpowiedz.status_code != 200:
-        raise BladNBP(f"Błąd API NBP (kod HTTP {odpowiedz.status_code}). Spróbuj ponownie później.")
+        klasa = BladPrzejsciowy if odpowiedz.status_code >= 500 else BladNBP
+        raise klasa(f"Błąd API NBP (kod HTTP {odpowiedz.status_code}). Spróbuj ponownie później.")
     return json.loads(odpowiedz.text, parse_float=Decimal)
 
 
@@ -155,3 +160,19 @@ def z_rates(odpowiedzi: list) -> list[dict]:
                 "ask": kurs.get("ask"),
             })
     return wiersze
+
+
+def scal_powtorzenia(wiersze: list[dict]) -> tuple[list[dict], int]:
+    """Sprowadza powtórzony kod waluty w jednej tabeli do jednego wiersza.
+
+    Starsze tabele mają wpis na kraj, np. XOF 7 razy. O zgodności decydują tylko
+    kursy: różne = BladNBP. Nazwa: pierwsza niepusta. Zwraca (wiersze, liczba usuniętych);
+    listy wejściowej nie zmienia.
+    """
+    scalone: dict[tuple[str, str], dict] = {}
+    for w in wiersze:
+        pierwszy = scalone.setdefault((w["no"], w["code"]), dict(w))
+        if any(pierwszy[pole] != w[pole] for pole in ("mid", "bid", "ask")):
+            raise BladNBP(f"Tabela {w['no']} podaje dla waluty {w['code']} kilka różnych kursów.")
+        pierwszy["currency"] = pierwszy["currency"] or w["currency"]
+    return list(scalone.values()), len(wiersze) - len(scalone)

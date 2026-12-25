@@ -4,6 +4,7 @@ Fałszywe pobierz odpowiada jak API NBP (struktura JSON, liczby jako Decimal),
 generując deterministyczne dane, i zapisuje ścieżki wszystkich zapytań.
 """
 
+import inspect
 import re
 from datetime import date, timedelta
 from decimal import Decimal
@@ -55,7 +56,8 @@ def _numer(tabela: str, d: date) -> str:
 
 def _poprzedni_roboczy(d: date) -> date:
     d -= timedelta(days=1)
-    while d.weekday() >= 5:
+    # 2002-01-01 to święto: pierwsza tabela C ma datę notowania 2001-12-31.
+    while d.weekday() >= 5 or d == date(2002, 1, 1):
         d -= timedelta(days=1)
     return d
 
@@ -141,14 +143,39 @@ def odpowiedz_api(sciezka: str):
     raise AssertionError(f"nieznana ścieżka: {sciezka!r}")
 
 
+class Zapytania(list):
+    """Lista ścieżek zapytań z możliwością podmiany wybranych odpowiedzi."""
+
+    def __init__(self):
+        super().__init__()
+        self._podmiany: list[list] = []
+
+    def podmien(self, fragment: str, wynik, razy: int | None = None) -> None:
+        """Dla ścieżek zawierających fragment: wyjątek jest zgłaszany, a funkcja(sciezka)
+        – także asynchroniczna – daje odpowiedź. razy = ile zapytań podmienić (None = wszystkie)."""
+        self._podmiany.append([fragment, wynik, razy])
+
+    async def odpowiedz(self, sciezka: str):
+        self.append(sciezka)
+        for podmiana in self._podmiany:
+            fragment, wynik, razy = podmiana
+            if fragment in sciezka and razy != 0:
+                if razy is not None:
+                    podmiana[2] -= 1
+                if isinstance(wynik, BaseException):
+                    raise wynik
+                odpowiedz = wynik(sciezka)
+                return await odpowiedz if inspect.isawaitable(odpowiedz) else odpowiedz
+        return odpowiedz_api(sciezka)
+
+
 @pytest.fixture
 def api(monkeypatch):
-    """Podmienia pobierz na fałszywe API; zwraca listę ścieżek zapytań."""
-    zapytania: list[str] = []
+    """Podmienia pobierz na fałszywe API; zwraca listę ścieżek zapytań (zob. Zapytania.podmien)."""
+    zapytania = Zapytania()
 
     async def falszywe_pobierz(client, sciezka):
-        zapytania.append(sciezka)
-        return odpowiedz_api(sciezka)
+        return await zapytania.odpowiedz(sciezka)
 
     monkeypatch.setattr(*CEL_PODMIANY, falszywe_pobierz)
     return zapytania

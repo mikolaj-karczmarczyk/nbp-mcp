@@ -17,6 +17,7 @@ from nbp_mcp.klient import (
     LIMIT_DNI_ZLOTO,
     NAJWCZESNIEJSZA_DATA_ZLOTO,
     BladNBP,
+    BladPrzejsciowy,
     BrakDanych,
 )
 from nbp_mcp.walidacja import waliduj_okres
@@ -167,6 +168,71 @@ def test_pobierz_400_to_blad_z_opisem():
     uruchom, _ = _pobierz_z_odpowiedzia(400, "400 BadRequest - Przekroczony limit 93 dni")
     with pytest.raises(BladNBP, match="Przekroczony limit 93 dni"):
         asyncio.run(uruchom())
+
+
+@pytest.mark.parametrize(("status", "przejsciowy"), [(500, True), (503, True), (400, False), (403, False), (429, False)])
+def test_pobierz_tylko_5xx_to_blad_przejsciowy(status, przejsciowy):
+    uruchom, _ = _pobierz_z_odpowiedzia(status, "opis")
+    with pytest.raises(BladNBP) as e:
+        asyncio.run(uruchom())
+    assert isinstance(e.value, BladPrzejsciowy) is przejsciowy
+
+
+@pytest.mark.parametrize("wyjatek", [httpx2.ConnectError, httpx2.ReadTimeout])
+def test_pobierz_blad_sieci_to_blad_przejsciowy(wyjatek):
+    def obsluga(_zadanie):
+        raise wyjatek("test")
+
+    async def uruchom():
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(obsluga)) as c:
+            await klient.pobierz(c, "exchangerates/tables/a")
+
+    with pytest.raises(BladPrzejsciowy, match=wyjatek.__name__):
+        asyncio.run(uruchom())
+
+
+# ---------- powtórzony kod waluty w jednej tabeli ----------
+
+
+def _notowanie(kod="XOF", nazwa="frank CFA", no="1/B/NBP/2002", mid="0.005411", bid=None, ask=None) -> dict:
+    return {"no": no, "effectiveDate": "2002-01-02", "tradingDate": None, "code": kod, "currency": nazwa,
+            "mid": mid and Decimal(mid), "bid": bid and Decimal(bid), "ask": ask and Decimal(ask)}
+
+
+def test_scal_powtorzenia_identyczne():
+    wiersze = [_notowanie(), _notowanie("USD", "dolar USA", mid="3.9"), _notowanie(), _notowanie()]
+    assert klient.scal_powtorzenia(wiersze) == ([wiersze[0], wiersze[1]], 2)
+    assert len(wiersze) == 4
+
+
+def test_scal_powtorzenia_ten_sam_kod_w_roznych_tabelach_zostaje():
+    wiersze = [_notowanie(), _notowanie(no="2/B/NBP/2002", mid="0.0055")]
+    assert klient.scal_powtorzenia(wiersze) == (wiersze, 0)
+
+
+@pytest.mark.parametrize(
+    ("nazwy", "oczekiwana"),
+    [
+        (["frank CFA", "frank CFA BCEAO"], "frank CFA"),  # różne nazwy to nie błąd: pierwsza
+        ([None, "frank CFA", "inna"], "frank CFA"),  # pierwsza niepusta
+        (["", "frank CFA"], "frank CFA"),
+        ([None, None], None),
+    ],
+)
+def test_scal_powtorzenia_o_zgodnosci_decyduja_tylko_kursy(nazwy, oczekiwana):
+    wiersze = [_notowanie(nazwa=n) for n in nazwy]
+    (scalony,), usuniete = klient.scal_powtorzenia(wiersze)
+    assert (scalony["currency"], usuniete) == (oczekiwana, len(nazwy) - 1)
+    assert [w["currency"] for w in wiersze] == nazwy  # wejście bez zmian
+
+
+@pytest.mark.parametrize(
+    "inny", [{"mid": "0.0055"}, {"mid": None, "bid": "1", "ask": "3"}, {"mid": None, "bid": "2", "ask": "2.5"}]
+)
+def test_scal_powtorzenia_rozne_kursy_to_blad(inny):
+    pierwszy = _notowanie() if inny["mid"] else _notowanie(mid=None, bid="1", ask="2.5")
+    with pytest.raises(BladNBP, match="1/B/NBP/2002.*XOF.*różnych kursów"):
+        klient.scal_powtorzenia([pierwszy, _notowanie(**inny)])
 
 
 # ---------- tabela C zawsze przez /tables ----------
