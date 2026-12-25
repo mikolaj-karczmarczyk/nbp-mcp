@@ -10,16 +10,21 @@ CREATE TABLE IF NOT EXISTS meta_load (
   source        TEXT NOT NULL,
   params        TEXT NOT NULL,   -- parametry uruchomienia jako JSON
   rows_inserted INTEGER,
+  rows_skipped  INTEGER,         -- wiersze już obecne w bazie (ten sam klucz naturalny)
   status        TEXT NOT NULL CHECK (status IN ('running', 'ok', 'error')),
   error         TEXT
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS dim_currency (
-  code           TEXT PRIMARY KEY CHECK (length(code) = 3),
-  name           TEXT NOT NULL,
+  code                TEXT PRIMARY KEY CHECK (length(code) = 3),
+  name                TEXT NOT NULL,
+  -- Data publikacji, z której pochodzi bieżąca nazwa. NULL = nazwa nieznana,
+  -- a name zawiera wtedy kod waluty (waluta wstawiona tylko jako następcza
+  -- albo API nie podało nazwy).
+  name_effective_date TEXT REFERENCES dim_date(date),
   -- Waluta następcza (np. SKK -> EUR). Następczyni musi istnieć przed walutą,
   -- która na nią wskazuje: kolejność wstawiania np. EUR przed SKK.
-  successor_code TEXT REFERENCES dim_currency(code)
+  successor_code      TEXT REFERENCES dim_currency(code)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS dim_date (

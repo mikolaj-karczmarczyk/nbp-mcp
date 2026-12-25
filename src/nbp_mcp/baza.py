@@ -10,7 +10,9 @@ from pathlib import Path
 
 DOMYSLNA_SCIEZKA = Path(__file__).resolve().parents[2] / "data" / "nbp.db"
 
-PIERWSZY_DZIEN = date(2002, 1, 1)
+# Rok zapasu przed historią kursów (od 2002-01-02): pierwsza tabela C ma datę
+# notowania 2001-12-31, która też musi istnieć w dim_date.
+PIERWSZY_DZIEN = date(2001, 1, 1)
 OSTATNI_DZIEN = date(2035, 12, 31)
 
 

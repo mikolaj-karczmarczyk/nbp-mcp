@@ -11,8 +11,8 @@ TABELE = {
     "fact_mid_rate", "fact_bid_ask_rate", "fact_gold_price",
 }
 WIDOKI = {"v_mid_rate", "v_bid_ask_rate"}
-# 2002-01-01 .. 2035-12-31: 34 lata po 365 dni + 8 dni przestępnych (2004–2032).
-LICZBA_DNI = 34 * 365 + 8
+# 2001-01-01 .. 2035-12-31: 35 lat po 365 dni + 8 dni przestępnych (2004–2032).
+LICZBA_DNI = 12_783
 
 
 @pytest.fixture
@@ -37,7 +37,10 @@ def dane(db):
             "INSERT INTO meta_load (id, started_at, source, params, status) "
             "VALUES (1, '2026-12-15T12:00:00', 'test', '{}', 'ok')"
         )
-        db.execute("INSERT INTO dim_currency (code, name) VALUES ('USD', 'dolar amerykański')")
+        db.execute(
+            "INSERT INTO dim_currency (code, name, name_effective_date) "
+            "VALUES ('USD', 'dolar amerykański', '2026-12-15')"
+        )
         db.execute(
             "INSERT INTO dim_nbp_table (id, table_type, table_no, effective_date, load_id) "
             "VALUES (1, 'A', '242/A/NBP/2026', '2026-12-15', 1)"
@@ -81,7 +84,7 @@ def test_ponowne_utworzenie_idempotentne(sciezka, dane):
 
 def test_dim_date_liczba_i_zakres(db):
     assert db.execute("SELECT count(*), min(date), max(date) FROM dim_date").fetchone() == (
-        LICZBA_DNI, "2002-01-01", "2035-12-31",
+        LICZBA_DNI, "2001-01-01", "2035-12-31",
     )
 
 
@@ -99,6 +102,8 @@ def test_dim_date_rok_przestepny(db):
     "dzien, oczekiwane",
     [
         # (year, quarter, month, day_of_week, is_weekend)
+        ("2001-01-01", (2001, 1, 1, 1, 0)),  # poniedziałek
+        ("2001-12-31", (2001, 4, 12, 1, 0)),  # poniedziałek
         ("2002-01-01", (2002, 1, 1, 2, 0)),  # wtorek
         ("2002-01-05", (2002, 1, 1, 6, 1)),  # sobota
         ("2002-01-06", (2002, 1, 1, 7, 1)),  # niedziela
@@ -144,9 +149,50 @@ def test_klucz_obcy_na_nowym_polaczeniu(sciezka, dane):
     try:
         with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
             with drugie:
-                drugie.execute("INSERT INTO dim_currency VALUES ('SKK', 'korona słowacka', 'EUR')")
+                drugie.execute(
+                    "INSERT INTO dim_currency (code, name, successor_code) VALUES ('SKK', 'SKK', 'EUR')"
+                )
     finally:
         drugie.close()
+
+
+def test_pierwsza_tabela_c_z_data_notowania_2001_12_31(dane):
+    """1/C/NBP/2002: publikacja 2002-01-02, notowanie 2001-12-31 – sprzed historii kursów."""
+    with dane:
+        dane.execute(
+            "INSERT INTO dim_nbp_table (table_type, table_no, effective_date, trading_date, load_id) "
+            "VALUES ('C', '1/C/NBP/2002', '2002-01-02', '2001-12-31', 1)"
+        )
+    assert dane.execute(
+        "SELECT trading_date FROM dim_nbp_table WHERE table_no = '1/C/NBP/2002'"
+    ).fetchone() == ("2001-12-31",)
+
+
+def test_name_effective_date_spoza_dim_date(dane):
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        with dane:
+            dane.execute(
+                "INSERT INTO dim_currency (code, name, name_effective_date) VALUES ('EUR', 'euro', '2000-12-31')"
+            )
+
+
+# --- nowe kolumny ---
+
+def test_name_effective_date_data_albo_null(dane):
+    """NULL = nazwa nieznana (name zawiera kod); bez daty umownej."""
+    with dane:
+        dane.execute("INSERT INTO dim_currency (code, name) VALUES ('EUR', 'EUR')")
+    assert dane.execute("SELECT code, name, name_effective_date FROM dim_currency ORDER BY code").fetchall() == [
+        ("EUR", "EUR", None),
+        ("USD", "dolar amerykański", "2026-12-15"),
+    ]
+
+
+def test_meta_load_rows_skipped(dane):
+    assert dane.execute("SELECT rows_skipped FROM meta_load").fetchone() == (None,)
+    with dane:
+        dane.execute("UPDATE meta_load SET rows_inserted = 3, rows_skipped = 2")
+    assert dane.execute("SELECT rows_inserted, rows_skipped FROM meta_load").fetchone() == (3, 2)
 
 
 # --- CHECK ---
