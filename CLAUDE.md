@@ -99,7 +99,6 @@
   - ponowne ładowanie tabeli A i części B nie wstawiło żadnego wiersza,
   - numeracja tabel A, B i C jest ciągła w każdym roku (liczba tabel = najwyższy numer).
 - Następne – porządki, każdy jako osobna zmiana:
-  - komunikat loadera o starym schemacie: nie może radzić usunięcia bazy (_otworz_baze w ladowanie.py),
   - 11 uwag ruff (ISC004, SIM102 oraz 6 × SIM117 w tests/test_baza.py).
 - Potem etap 3: query_sql.
 

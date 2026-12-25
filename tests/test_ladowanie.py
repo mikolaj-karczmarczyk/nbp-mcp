@@ -5,7 +5,6 @@ import json
 import os
 import runpy
 import signal
-import sqlite3
 import subprocess
 import sys
 from datetime import date
@@ -719,19 +718,39 @@ def test_brak_bazy_nie_tworzy_pliku(api, tmp_path, capsys):
     assert not brak.exists() and api == []
 
 
+def test_baza_bez_schematu(api, tmp_path, capsys):
+    pusta = tmp_path / "pusta.db"
+    pusta.touch()
+    assert ladowanie.main(["--od", "2025-03-10"], sciezka=pusta, dzis=DZIS, pauza=lambda _: None) == 1
+    blad = capsys.readouterr().err
+    assert "nie ma schematu" in blad
+    assert "uv run python -m nbp_mcp.baza" in blad
+    assert api == []
+
+
 @pytest.mark.parametrize(
-    ("sql", "komunikat"),
+    "brakujace",
     [
-        ("SELECT 1", "nie ma schematu"),
-        ("CREATE TABLE meta_load (id INTEGER); CREATE TABLE dim_currency (code TEXT)", "stary schemat"),
+        ["meta_load.rows_skipped"],
+        ["dim_currency.name_effective_date"],
+        ["meta_load.rows_skipped", "dim_currency.name_effective_date"],
     ],
 )
-def test_baza_bez_aktualnego_schematu(api, tmp_path, capsys, sql, komunikat):
-    stara = tmp_path / "stara.db"
-    stara.touch()
-    polaczenie = sqlite3.connect(stara)
-    polaczenie.executescript(sql)
-    polaczenie.close()
-    assert ladowanie.main(["--od", "2025-03-10"], sciezka=stara, dzis=DZIS, pauza=lambda _: None) == 1
-    assert komunikat in capsys.readouterr().err
+def test_stary_schemat_podaje_kolumny_i_nie_radzi_usuniecia(laduj, api, db, sciezka, capsys, brakujace):
+    assert laduj(*TYDZIEN) == 0  # baza z danymi
+    for tabela, kolumna in (nazwa.split(".") for nazwa in brakujace):
+        db.execute(f"ALTER TABLE {tabela} RENAME COLUMN {kolumna} TO dawna_{kolumna}")
+    db.close()
+    api.clear()
+    capsys.readouterr()
+    przed = sciezka.read_bytes()
+
+    assert laduj(*TYDZIEN) == 1
+    blad = capsys.readouterr().err
+    assert f"Baza {sciezka} ma stary schemat, brakuje kolumn: {', '.join(brakujace)}. " in blad
+    assert "Loader niczego w niej nie zmienił. Nie usuwaj tego pliku, bo zawiera dane" in blad
+    assert "migracja schematu" in blad
+    for zla_rada in ("usuń", "przenieś", "od nowa", "nbp_mcp.baza"):
+        assert zla_rada not in blad.lower()
+    assert sciezka.read_bytes() == przed
     assert api == []

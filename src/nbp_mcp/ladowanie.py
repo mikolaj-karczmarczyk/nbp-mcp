@@ -186,6 +186,9 @@ def _zaplanuj(db: sqlite3.Connection, opcje: argparse.Namespace, dzis: date) -> 
 
 # ---------- baza: stan przed przebiegiem ----------
 
+# Kolumny dodane po pierwszej wersji schematu; bez nich loader nie może działać.
+WYMAGANE_KOLUMNY = (("meta_load", "rows_skipped"), ("dim_currency", "name_effective_date"))
+
 
 def _otworz_baze(sciezka: Path) -> sqlite3.Connection:
     """Otwiera istniejącą bazę z aktualnym schematem; tworzy ją wyłącznie nbp_mcp.baza.
@@ -200,13 +203,16 @@ def _otworz_baze(sciezka: Path) -> sqlite3.Connection:
     try:
         kolumny = {
             tabela: {wiersz[1] for wiersz in db.execute(f"PRAGMA table_info({tabela})")}
-            for tabela in ("meta_load", "dim_currency")
+            for tabela, _ in WYMAGANE_KOLUMNY
         }
         if not all(kolumny.values()):
             raise BladNBP(f"Baza {sciezka} nie ma schematu. Utwórz go: {utworz}")
-        if "rows_skipped" not in kolumny["meta_load"] or "name_effective_date" not in kolumny["dim_currency"]:
+        brakujace = [f"{tabela}.{nazwa}" for tabela, nazwa in WYMAGANE_KOLUMNY if nazwa not in kolumny[tabela]]
+        if brakujace:
             raise BladNBP(
-                f"Baza {sciezka} ma stary schemat. Przenieś lub usuń ten plik i utwórz bazę od nowa: {utworz}"
+                f"Baza {sciezka} ma stary schemat, brakuje kolumn: {', '.join(brakujace)}. "
+                "Loader niczego w niej nie zmienił. Nie usuwaj tego pliku, bo zawiera dane – "
+                "potrzebna jest migracja schematu."
             )
     except BaseException:
         db.close()
