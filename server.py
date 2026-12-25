@@ -1,14 +1,18 @@
 from mcp.server import MCPServer
+from mcp.types import ToolAnnotations
 
+from nbp_mcp.baza import DOMYSLNA_SCIEZKA
 from nbp_mcp.formatowanie import (
     komunikat_brak_danych,
     komunikat_brak_zlota,
     odpowiedz_kursy,
+    odpowiedz_sql,
     odpowiedz_zloto,
 )
 from nbp_mcp.klient import NAJWCZESNIEJSZA_DATA_ZLOTO, BladNBP, BrakDanych
 from nbp_mcp.notowania import pobierz_kursy, pobierz_zloto
 from nbp_mcp.walidacja import waliduj_kody, waliduj_okres, waliduj_tabele
+from nbp_mcp.zapytania import BladZapytania, wykonaj
 
 mcp = MCPServer("nbp")
 
@@ -118,6 +122,61 @@ async def cena_zlota(
     except BrakDanych:
         return komunikat_brak_zlota(od, do, ostatnie)
     except BladNBP as e:
+        return str(e)
+
+
+# ---------- zapytania SQL do lokalnej bazy ----------
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+def query_sql(sql: str) -> str:
+    """Zapytanie SQL (SQLite, tylko odczyt) do lokalnej bazy z historią kursów NBP i cen złota.
+
+    Używaj do analiz: średnie, zmiany, rankingi, porównania walut, łączenie kursów z ceną złota.
+    Po najnowsze kursy i ceny użyj kursy_walut i cena_zlota: baza sięga tylko do dnia
+    ostatniego ładowania, podanego w każdej odpowiedzi.
+
+    Widoki:
+    - v_mid_rate(effective_date, table_type, table_no, currency_code, currency_name, mid)
+      Kursy średnie z tabel A i B, od 2002-01-02. mid = PLN za 1 jednostkę waluty.
+    - v_bid_ask_rate(effective_date, trading_date, table_no, currency_code, currency_name, bid, ask, spread)
+      Tabela C, od 2002-01-02. bid = kupno, ask = sprzedaż, spread = ask - bid.
+    - v_gold_price(effective_date, price)
+      Cena 1 g złota próby 1000 w PLN, od 2013-01-02.
+
+    Pomocniczo: dim_currency.successor_code (waluta, która zastąpiła daną, tylko przejścia na euro)
+    i dim_date (kalendarz do 2035 r., więc jego ostatnia data nie jest datą danych).
+
+    Pułapki:
+    - Kursy są za 1 jednostkę waluty, także HUF i JPY. Nie dziel przez 100.
+    - Filtruj table_type: A = główne waluty, codziennie; B = pozostałe, zwykle co środę.
+      USD, EUR i AUD są do 2004-04-28 w obu tabelach, więc bez filtra liczą się podwójnie.
+      Waluta mogła przejść między tabelami (RON: B do 2007-03-28, potem A).
+    - W tabeli C effective_date to publikacja, a trading_date dzień notowania, zwykle poprzedni
+      dzień roboczy. Pytanie o kurs z danego dnia dotyczy zwykle trading_date.
+    - Brak kursów w weekendy i święta. Kurs na dzień D = ostatni z effective_date <= D.
+    - Denominacje i zmiany zapisu dają skoki pod tym samym kodem, głównie w tabeli B
+      (np. ZWR 2009-02-25, VES 2021-10-13, IQD 2004-03-02). Nie licz przez nie zmian procentowych.
+      ZWR nie ma notowań z 2009-02-11 i 2009-02-18: NBP podał wtedy kurs 0.
+    - currency_name to najnowsza znana nazwa; grupuj po currency_code.
+
+    Zasady: jedno zapytanie SELECT (także WITH); PRAGMA, ATTACH i zapis są odrzucane.
+    Daty to tekst 'RRRR-MM-DD'. Teksty w apostrofach, nie w cudzysłowach.
+    Funkcje: agregaty, okna, matematyczne, daty i podstawowe tekstowe. Nie ma median, percentile, trim ani json;
+    medianę policz przez row_number().
+    Ostatni kurs każdej waluty bez powolnego podzapytania dla każdego wiersza:
+    SELECT currency_code, max(effective_date), mid FROM v_mid_rate WHERE table_type = 'A' GROUP BY currency_code
+    Limity: 3 s, 500 wierszy, 20 000 znaków. Agreguj w SQL i używaj ORDER BY.
+
+    Args:
+        sql: jedno zapytanie, np.
+            SELECT substr(effective_date, 1, 4) AS rok, avg(mid) AS srednia FROM v_mid_rate
+            WHERE table_type = 'A' AND currency_code = 'EUR' GROUP BY rok ORDER BY rok
+    """
+    try:
+        wynik = wykonaj(sql, DOMYSLNA_SCIEZKA)
+        return odpowiedz_sql(wynik.stan, wynik.naglowek, wynik.wiersze, wynik.limit)
+    except BladZapytania as e:
         return str(e)
 
 

@@ -16,7 +16,8 @@
   - notowania.py: pobieranie dla narzędzi MCP – wybór /rates albo /tables, scalenie odpowiedzi i powtórzonych kodów, uwagi o brakujących walutach.
     klient.pobierz i klient.pobierz_wiele wołane przez moduł klient (testy podmieniają klient.pobierz).
   - walidacja.py: sprawdzanie parametrów narzędzi MCP (tabela, daty, okres, kody walut).
-  - formatowanie.py: teksty odpowiedzi narzędzi MCP (listy, podsumowania, komunikaty o braku danych).
+  - formatowanie.py: teksty odpowiedzi narzędzi MCP (listy, podsumowania, komunikaty o braku danych, wynik query_sql).
+  - zapytania.py: wykonanie zapytania dla query_sql – strażnik, limity, opisy błędów. Zasady w sekcji „query_sql”.
   - schemat.sql: schemat bazy (tabele: CREATE TABLE IF NOT EXISTS, widoki: DROP + CREATE), czytany przez importlib.resources (jest w wheelu).
   - baza.py: polacz(sciezka, tylko_odczyt=False) – zawsze PRAGMA foreign_keys = ON, tryb tylko do odczytu przez URI mode=ro;
     utworz_baze(sciezka) – idempotentne (katalog, schemat, dim_date 2001-01-01…2035-12-31).
@@ -92,13 +93,33 @@
   Błąd: cały zakres przed historią, --od z przyszłości albo późniejsze niż --do.
 - 404 dla fragmentu do 14 dni = brak publikacji, 0 wierszy (dawniej tabela B wychodziła co około dwa tygodnie); dłuższy = błąd.
 
+## query_sql
+- Zapis blokują dwie niezależne warstwy, obie muszą zostać: połączenie mode=ro i strażnik (authorizer: tylko SELECT, odczyt,
+  rekurencja i funkcje z listy DOZWOLONE_FUNKCJE). Samo mode=ro przepuszcza ATTACH i VACUUM INTO, które tworzą pliki na dysku.
+- Limity (stałe w zapytania.py, wartość wyświetlana w formatowanie.py): 3 s, 500 wierszy, 20 000 znaków tabeli,
+  1000 znaków wyświetlanej wartości, 10 000 bajtów wartości w obliczeniach, wzorzec LIKE/GLOB 50,
+  100 kolumn, 10 000 znaków SQL, 256 MB pamięci SQLite.
+  - Czas krótszy niż 5 s, które loader czeka na bazę zablokowaną odczytem.
+  - SQLite sprawdza czas tylko między krokami (tu co 1000), nie w trakcie funkcji ani długiego wyrażenia. Limit czasu działa więc
+    tylko razem z limitami wartości, wzorca i długości SQL. Przy wartościach do 100 000 bajtów pojedyncze zapytania trwały minuty.
+    Częstszy pomiar (co 100) spowalniał równoległe zapytania tak, że zwykłe analizy przekraczały limit.
+  - DOZWOLONE_FUNKCJE to lista dozwolonych, nie zakazanych: median, percentile*, trim i jsonb_patch omijały limit czasu.
+    Nową funkcję dopisuj dopiero po zmierzeniu najgorszego przypadku.
+  - Cały wiersz trafia do pamięci – stąd limit kolumn. Pamięć SQLite ogranicza PRAGMA hard_heap_limit, wspólnie dla całego
+    procesu; przekroczenie moduł sqlite3 zgłasza jako MemoryError, także w zapytaniu działającym obok kosztownego.
+- Wiersze są formatowane w trakcie pobierania; po przekroczeniu limitu pobieranie się kończy, a wynik mówi, że jest ucięty.
+- Tekst w cudzysłowie to wyłącznie nazwa (DQS wyłączone): literówka w nazwie kolumny daje błąd, a nie cichy tekst.
+- Każda odpowiedź podaje, do jakiego dnia sięgają dane, liczone z faktów i nagłówków, nie z dim_date.
+- Błędy to BladZapytania: gotowy tekst dla modelu, ze wskazówką lub listą widoków.
+- Zmiana widoku v_ albo limitu wymaga zmiany opisu narzędzia w server.py (pilnuje tego test).
+
 ## Stan etapów
-- Etapy 0, 1 i 2 zakończone. Pełna historia w data/nbp.db: A, B, C od 2002-01-02, złoto od 2013-01-02.
+- Etapy 0, 1, 2 i 3 zakończone. Pełna historia w data/nbp.db: A, B, C od 2002-01-02, złoto od 2013-01-02.
 - Sprawdzone na całej historii do 2026-12-25:
   - hipoteza UNIQUE (table_type, effective_date) potwierdzona,
   - ponowne ładowanie tabeli A i części B nie wstawiło żadnego wiersza,
   - numeracja tabel A, B i C jest ciągła w każdym roku (liczba tabel = najwyższy numer).
-- Porządki po etapie 2 zakończone. Następny: etap 3 – query_sql.
+- Etap 3: narzędzie query_sql i widok v_gold_price. Następny: etap 4 – widoki analityczne.
 
 ## Testy
 - pytest (uv run pytest). Każda zmiana z testami.

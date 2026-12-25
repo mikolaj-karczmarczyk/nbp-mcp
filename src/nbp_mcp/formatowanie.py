@@ -222,3 +222,43 @@ def odpowiedz_zloto(wiersze: list[dict], od, do, ostatnie) -> str:
         return komunikat_brak_zlota(od, do, ostatnie)
     return podsumuj_zloto(wiersze) if len(wiersze) > MAKS_WIERSZY else formatuj_zloto(wiersze)
 
+# ---------- zapytania SQL ----------
+
+MAKS_ZNAKOW_WARTOSCI = 1000
+
+def _wartosc_sql(wartosc) -> str:
+    """Jedna komórka w jednej linii: długie teksty ucięte, znaki sterujące i separator zabezpieczone."""
+    if wartosc is None:
+        return "NULL"
+    if isinstance(wartosc, bytes):
+        return f"<BLOB {len(wartosc)} B>"
+    if isinstance(wartosc, float):
+        # 12 cyfr znaczących: bez szumu obliczeń (ask - bid), a kursy i ceny NBP mają ich mniej.
+        return format(wartosc, ".12g")
+    tekst = str(wartosc)
+    widoczny = tekst[:MAKS_ZNAKOW_WARTOSCI].replace("\\", "\\\\").replace("|", "\\|")
+    widoczny = "".join(z if z.isprintable() else z.encode("unicode_escape").decode() for z in widoczny)
+    if len(tekst) > MAKS_ZNAKOW_WARTOSCI:
+        widoczny += f"… [ucięto, razem {len(tekst)} znaków]"
+    return widoczny
+
+def wiersz_sql(wartosci) -> str:
+    return " | ".join(_wartosc_sql(w) for w in wartosci)
+
+def odpowiedz_sql(stan: dict[str, str | None], naglowek: str, wiersze: list[str], limit: str | None) -> str:
+    """Pełna odpowiedź query_sql. Daty danych i ucięcie są nad tabelą, żeby nie zginęły pod długim wynikiem."""
+    daty = {zrodlo: data or "brak danych" for zrodlo, data in stan.items()}
+    linie = [
+        (
+            f"Dane w bazie do: A {daty['A']}, B {daty['B']}, C {daty['C']} "
+            f"(notowania do {daty['notowania C']}), złoto {daty['złoto']}."
+        ),
+    ]
+    if limit:
+        linie.append(
+            f"UWAGA: wynik ucięty (limit {limit}). Pokazano wierszy: {len(wiersze)}, jest ich więcej. "
+            "Zawęź zapytanie albo agreguj w SQL."
+        )
+    else:
+        linie.append(f"Wierszy: {len(wiersze)}")
+    return "\n".join([*linie, "", naglowek, *wiersze])
