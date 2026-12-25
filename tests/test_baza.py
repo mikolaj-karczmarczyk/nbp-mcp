@@ -138,20 +138,18 @@ def test_foreign_keys_wlaczone_na_kazdym_polaczeniu(sciezka, tylko_odczyt):
 
 
 def test_klucz_obcy_odrzuca_nieistniejaca_walute(dane):
-    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
-        with dane:
-            dane.execute("INSERT INTO fact_mid_rate VALUES (1, 'XYZ', 1.0)")
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"), dane:
+        dane.execute("INSERT INTO fact_mid_rate VALUES (1, 'XYZ', 1.0)")
 
 
 def test_klucz_obcy_na_nowym_polaczeniu(sciezka, dane):
     """Każde nowe połączenie z polacz() pilnuje kluczy obcych."""
     drugie = polacz(sciezka)
     try:
-        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
-            with drugie:
-                drugie.execute(
-                    "INSERT INTO dim_currency (code, name, successor_code) VALUES ('SKK', 'SKK', 'EUR')"
-                )
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"), drugie:
+            drugie.execute(
+                "INSERT INTO dim_currency (code, name, successor_code) VALUES ('SKK', 'SKK', 'EUR')"
+            )
     finally:
         drugie.close()
 
@@ -169,11 +167,10 @@ def test_pierwsza_tabela_c_z_data_notowania_2001_12_31(dane):
 
 
 def test_name_effective_date_spoza_dim_date(dane):
-    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
-        with dane:
-            dane.execute(
-                "INSERT INTO dim_currency (code, name, name_effective_date) VALUES ('EUR', 'euro', '2000-12-31')"
-            )
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"), dane:
+        dane.execute(
+            "INSERT INTO dim_currency (code, name, name_effective_date) VALUES ('EUR', 'euro', '2000-12-31')"
+        )
 
 
 # --- nowe kolumny ---
@@ -224,29 +221,26 @@ def test_meta_load_rows_skipped(dane):
     ],
 )
 def test_check_odrzuca(dane, sql):
-    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
-        with dane:
-            dane.execute(sql)
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"), dane:
+        dane.execute(sql)
 
 
 # --- UNIQUE ---
 
 def test_unique_druga_tabela_tego_typu_w_tym_samym_dniu(dane):
-    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
-        with dane:
-            dane.execute(
-                "INSERT INTO dim_nbp_table (table_type, table_no, effective_date, load_id) "
-                "VALUES ('A', '242a/A/NBP/2026', '2026-12-15', 1)"
-            )
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"), dane:
+        dane.execute(
+            "INSERT INTO dim_nbp_table (table_type, table_no, effective_date, load_id) "
+            "VALUES ('A', '242a/A/NBP/2026', '2026-12-15', 1)"
+        )
 
 
 def test_unique_duplikat_table_no(dane):
-    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
-        with dane:
-            dane.execute(
-                "INSERT INTO dim_nbp_table (table_type, table_no, effective_date, load_id) "
-                "VALUES ('A', '242/A/NBP/2026', '2026-12-16', 1)"
-            )
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"), dane:
+        dane.execute(
+            "INSERT INTO dim_nbp_table (table_type, table_no, effective_date, load_id) "
+            "VALUES ('A', '242/A/NBP/2026', '2026-12-16', 1)"
+        )
 
 
 # --- tylko do odczytu ---

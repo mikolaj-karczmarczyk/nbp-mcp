@@ -49,9 +49,10 @@ def waliduj_okres(
         raise BladNBP(
             "Parametr ostatnie wyklucza się z datami – podaj albo ostatnie=N, albo data_od/data_do."
         )
-    if ostatnie is not None:
-        if isinstance(ostatnie, bool) or not isinstance(ostatnie, int) or not 1 <= ostatnie <= LIMIT_OSTATNIE:
-            raise BladNBP(f"ostatnie musi być liczbą całkowitą od 1 do {LIMIT_OSTATNIE} (podano: {ostatnie!r}).")
+    if ostatnie is not None and (
+        isinstance(ostatnie, bool) or not isinstance(ostatnie, int) or not 1 <= ostatnie <= LIMIT_OSTATNIE
+    ):
+        raise BladNBP(f"ostatnie musi być liczbą całkowitą od 1 do {LIMIT_OSTATNIE} (podano: {ostatnie!r}).")
     if data_do is not None and data_od is None:
         raise BladNBP("Podano data_do bez data_od – dla zakresu podaj obie daty, dla jednego dnia samą data_od.")
     od = parsuj_date(data_od, "data_od", najwczesniejsza, co, czego) if data_od is not None else None

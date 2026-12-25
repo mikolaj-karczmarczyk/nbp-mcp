@@ -16,7 +16,13 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "ruff==0.17.8",
 ]
+
+# Celowo bez "select": obowiązuje domyślny zestaw reguł ruff. Zależy on od wersji,
+# więc wersja jest ustalona dokładnie (tu i w grupie dev – zmieniać razem).
+[tool.ruff]
+required-version = "==0.17.8"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -75,19 +75,25 @@ def _statystyki(nazwa: str, wiersze: list[dict], pole: str, miejsca: int = 6) ->
         return f"{w['effectiveDate']}, {w['no']}" if w.get("no") else w["effectiveDate"]
 
     return [
-        f"  {nazwa}: min {mn[0]} ({mn[1]['effectiveDate']}), max {mx[0]} ({mx[1]['effectiveDate']}), "
-        f"średnia {srednia}",
-        f"  {nazwa}: pierwszy {pierwszy[0]} ({kiedy(pierwszy[1])}), "
-        f"ostatni {ostatni[0]} ({kiedy(ostatni[1])})",
+        (
+            f"  {nazwa}: min {mn[0]} ({mn[1]['effectiveDate']}), max {mx[0]} ({mx[1]['effectiveDate']}), "
+            f"średnia {srednia}"
+        ),
+        (
+            f"  {nazwa}: pierwszy {pierwszy[0]} ({kiedy(pierwszy[1])}), "
+            f"ostatni {ostatni[0]} ({kiedy(ostatni[1])})"
+        ),
     ]
 
 def podsumuj(wiersze: list[dict], tabela: str) -> str:
     linie = [
-        f"Wynik ma {_odmien(len(wiersze), 'wiersz', 'wiersze', 'wierszy')} (więcej niż {MAKS_WIERSZY}), dlatego zamiast pełnej listy "
-        f"podaję podsumowanie osobno dla każdej waluty (tabela {tabela}, "
-        f"od {wiersze[0]['effectiveDate']} do {wiersze[-1]['effectiveDate']}). "
-        "Średnia zaokrąglona do 6 miejsc; pozostałe kursy dokładnie jak w NBP. "
-        "Aby zobaczyć pełne dane, zawęź zakres dat lub listę walut."
+        (
+            f"Wynik ma {_odmien(len(wiersze), 'wiersz', 'wiersze', 'wierszy')} (więcej niż {MAKS_WIERSZY}), dlatego zamiast pełnej listy "
+            f"podaję podsumowanie osobno dla każdej waluty (tabela {tabela}, "
+            f"od {wiersze[0]['effectiveDate']} do {wiersze[-1]['effectiveDate']}). "
+            "Średnia zaokrąglona do 6 miejsc; pozostałe kursy dokładnie jak w NBP. "
+            "Aby zobaczyć pełne dane, zawęź zakres dat lub listę walut."
+        ),
     ]
     grupy: dict[str, list[dict]] = {}
     for w in wiersze:
@@ -199,10 +205,12 @@ def formatuj_zloto(wiersze: list[dict]) -> str:
 
 def podsumuj_zloto(wiersze: list[dict]) -> str:
     return "\n".join([
-        f"Wynik ma {_odmien(len(wiersze), 'wiersz', 'wiersze', 'wierszy')} (więcej niż {MAKS_WIERSZY}), "
-        f"dlatego zamiast pełnej listy podaję podsumowanie (od {wiersze[0]['effectiveDate']} "
-        f"do {wiersze[-1]['effectiveDate']}). Średnia zaokrąglona do 2 miejsc; pozostałe ceny "
-        "dokładnie jak w NBP. Aby zobaczyć pełne dane, zawęź zakres dat.",
+        (
+            f"Wynik ma {_odmien(len(wiersze), 'wiersz', 'wiersze', 'wierszy')} (więcej niż {MAKS_WIERSZY}), "
+            f"dlatego zamiast pełnej listy podaję podsumowanie (od {wiersze[0]['effectiveDate']} "
+            f"do {wiersze[-1]['effectiveDate']}). Średnia zaokrąglona do 2 miejsc; pozostałe ceny "
+            "dokładnie jak w NBP. Aby zobaczyć pełne dane, zawęź zakres dat."
+        ),
         "",
         f"{OPIS_ZLOTA} – {_notowan(len(wiersze))}:",
         *_statystyki("cena", wiersze, "cena", miejsca=2),

@@ -98,9 +98,8 @@
   - hipoteza UNIQUE (table_type, effective_date) potwierdzona,
   - ponowne ładowanie tabeli A i części B nie wstawiło żadnego wiersza,
   - numeracja tabel A, B i C jest ciągła w każdym roku (liczba tabel = najwyższy numer).
-- Następne – porządki, każdy jako osobna zmiana:
-  - 11 uwag ruff (ISC004, SIM102 oraz 6 × SIM117 w tests/test_baza.py).
-- Potem etap 3: query_sql.
+- Porządki po etapie 2 zakończone. Następny: etap 3 – query_sql.
 
 ## Testy
 - pytest (uv run pytest). Każda zmiana z testami.
+- Styl: uv run ruff check – ma być bez uwag. Domyślne reguły ruff w wersji ustalonej w pyproject.toml.
