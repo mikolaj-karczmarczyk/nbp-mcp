@@ -11,19 +11,39 @@
 ## Architektura
 - server.py (katalog główny): punkt wejścia serwera MCP (stdio), tylko definicje narzędzi. Nie przenoś bez uzgodnienia.
 - src/nbp_mcp/: kod biblioteczny (klient API, baza danych, loader).
+  - klient.py: zapytania do API, podział zakresów dat, ujednolicanie odpowiedzi. BladPrzejsciowy (sieć, 5xx) = błąd wart ponowienia;
+    ponawia tylko loader, narzędzia MCP nie.
+  - walidacja.py: sprawdzanie parametrów narzędzi MCP (daty, okres, kody walut).
+  - formatowanie.py: teksty odpowiedzi narzędzi MCP (listy, podsumowania, komunikaty o braku danych).
   - schemat.sql: schemat bazy (CREATE … IF NOT EXISTS), czytany przez importlib.resources (jest w wheelu).
   - baza.py: polacz(sciezka, tylko_odczyt=False) – zawsze PRAGMA foreign_keys = ON, tryb tylko do odczytu przez URI mode=ro;
-    utworz_baze(sciezka) – idempotentne (katalog, schemat, dim_date 2002-01-01…2035-12-31).
-    `uv run python -m nbp_mcp.baza` tworzy data/nbp.db.
+    utworz_baze(sciezka) – idempotentne (katalog, schemat, dim_date 2001-01-01…2035-12-31).
+    `uv run python -m nbp_mcp.baza` tworzy data/nbp.db. Nie migruje: po zmianie schematu przenieś lub usuń plik i utwórz bazę od nowa.
+  - ladowanie.py: loader CLI, `uv run python -m nbp_mcp.ladowanie [--od RRRR-MM-DD] [--do RRRR-MM-DD] [--zrodla A,B,C,zloto]`.
+    Zasady w sekcji „Loader”.
 - httpx2 (klient HTTP) jest jawną zależnością w pyproject.toml, nie tylko pośrednio przez mcp.
-- Zapis do bazy wyłącznie przez loader CLI. Narzędzia MCP mają do bazy dostęp tylko do odczytu (mode=ro).
+- Zapis do bazy: strukturę i dim_date tworzy wyłącznie baza.py, dane NBP zapisuje wyłącznie loader CLI.
+  Serwer MCP nigdy nie zapisuje – narzędzia mają dostęp tylko do odczytu (mode=ro).
 - Nazwy w kodzie Pythona po polsku; zasada nazw angielskich dotyczy tylko bazy danych.
+
+## Fakty o API NBP (sprawdzone na prawdziwych danych)
+- Tabele A i C do 2004-04-30 nie mają nazwy waluty (pola "currency"); od 2004-05-04 mają. Tabela B ma ją także w 2002 r.
+  Bez nazwy klient zwraca currency = None. Nagłówek jednej waluty i podsumowania biorą ostatnią znaną nazwę z wyniku,
+  sam kod tylko, gdy nie ma jej żaden wiersz. Waluty grupuje się zawsze po kodzie, nigdy po nazwie.
+- Kod waluty może się powtórzyć w jednej tabeli (wpis na kraj): EUR w A i C 2–5 razy, do 2002-02-28; w tabeli B z 2002 r. np. XOF 7 razy.
+  W sprawdzonych tabelach kursy powtórzeń są identyczne. Dotyczy /tables; /rates zwraca jeden wpis (sprawdzone dla EUR z 2002-01-02).
+- Pierwsza tabela C (publikacja 2002-01-02) ma datę notowania 2001-12-31 – dlatego dim_date zaczyna się w 2001 r.
+- Ta sama waluta może być jednocześnie w tabelach A i B, np. USD w 2002 r. Nazwy mogą się różnić: w B „dolar USA”,
+  w A „dolar amerykański” (dopiero od 2004-05-04).
 
 ## Baza danych (SQLite)
 - Plik: data/nbp.db, poza gitem.
 - Nazwy tabel i kolumn po angielsku, snake_case.
 - Prefiksy: dim_ (wymiary), fact_ (fakty), meta_ (metadane), v_ (widoki), stg_ (staging).
-- Nazwy kolumn według pól JSON API NBP (np. effectiveDate → effective_date).
+- Nazwy kolumn według pól JSON API NBP w snake_case (np. effectiveDate → effective_date), z wyjątkami tam, gdzie nazwa z API
+  jest niejednoznaczna lub polska: table → table_type, no → table_no, currency → name (w widokach currency_name),
+  code → currency_code (poza dim_currency), data → date, cena → price.
+  Niezamierzony wyjątek: effectiveDate → date w widoku v_mid_rate (do ujednolicenia, patrz „Stan etapów”).
 - Tabele STRICT, daty jako TEXT 'YYYY-MM-DD', PRAGMA foreign_keys = ON przy każdym połączeniu.
 - Ładowanie idempotentne: klucze naturalne UNIQUE + INSERT … ON CONFLICT (<klucz naturalny>) DO NOTHING – zawsze z jawnym celem konfliktu.
   Pominięte ma być tylko ponowne wstawienie tego samego klucza naturalnego; naruszenie każdego innego ograniczenia
@@ -31,10 +51,43 @@
 - Schemat nie wymusza typu tabeli dla faktów (fact_mid_rate → tabele A/B, fact_bid_ask_rate → tabela C) – pilnuje tego loader.
 - Daty obowiązywania walut wyliczane z faktów, nieprzechowywane; dim_currency.successor_code wskazuje walutę następczą.
 - dim_currency: następczyni (successor_code) musi istnieć przed walutą, która na nią wskazuje (np. EUR przed SKK).
+- dim_currency.name_effective_date: data publikacji, z której pochodzi nazwa. NULL = nazwa nieznana, name zawiera wtedy kod
+  (bez daty umownej; schemat tej reguły nie wymusza).
+- meta_load.rows_inserted / rows_skipped: nagłówki tabel + fakty, bez dim_currency.
+
+## Loader
+- Fragment = jedno zapytanie = jedna transakcja, sekwencyjnie i chronologicznie. Liczniki w meta_load są aktualizowane w transakcji
+  fragmentu, więc zgadzają się z danymi także po nagłym przerwaniu.
+- Wiersz meta_load 'running' i status końcowy ('ok' / 'error') to osobne transakcje; status zapisuje się także po Ctrl+C.
+  Asynchroniczne jest tylko samo zapytanie (runner.run), pętla i zapis nie – żeby Ctrl+C docierał jako KeyboardInterrupt.
+- Błąd we fragmencie N zostawia fragmenty 1…N−1. Wznowienie = to samo polecenie jeszcze raz; istniejące wiersze są pomijane.
+- Błędy zakresu dat sprawdzane są na starcie dla wszystkich źródeł naraz, bez wiersza w meta_load.
+- Pominięta tabela z inną datą lub typem niż w bazie = błąd (inaczej dwie tabele zlałyby się w jedną).
+  Pominięty fakt z inną wartością = ostrzeżenie, bez nadpisywania.
+- Decimal → float tylko w jednym miejscu (_na_float), przed zapisem i przed porównaniem – inaczej fałszywe różnice.
+- Powtórzony kod w jednej tabeli: scalany przed zapisem (klient.scal_powtorzenia), żeby ON CONFLICT nie ukrył powtórzeń
+  w rows_skipped. O zgodności decydują tylko kursy (różne = błąd); nazwa: pierwsza niepusta.
+  Liczba usuniętych jest w podsumowaniu przebiegu.
+- Nazwa waluty (SCD typ 1, jedyny upsert z DO UPDATE): wygrywa nazwa z najnowszej publikacji, więc uzupełnianie wstecz
+  jej nie cofa. Brak nazwy w API nie kasuje znanej.
+- successor_code: mapa NASTEPCZYNIE, tylko przejścia na euro. Ustawiany na starcie przebiegu (waluty z bazy – wpis dodany później
+  do mapy działa też dla walut, których NBP już nie publikuje) i przy zapisie każdego fragmentu (waluty z fragmentu).
+- Bez --od: tryb przyrostowy, każde źródło od swojej ostatniej daty + 1 dzień do --do albo dziś. Start późniejszy niż koniec =
+  źródło aktualne: zero zapytań i to nie błąd. Puste źródło = błąd. Nie wypełnia luk sprzed ostatniej daty – do tego służy --od.
+- Historia: A, B, C od 2002-01-02, złoto od 2013-01-02. --od sprzed historii i --do z przyszłości są przycinane z komunikatem.
+  Błąd: cały zakres przed historią, --od z przyszłości albo późniejsze niż --do.
+- 404 dla fragmentu do 14 dni = brak publikacji, 0 wierszy (dawniej tabela B wychodziła co około dwa tygodnie); dłuższy = błąd.
 
 ## Stan etapów
-- Etapy 0 i 1 zakończone (etap 1: schemat SQLite i pusta baza, commity 2c37d40 i 7b8a384).
-- Następny: etap 2 – loader CLI.
+- Etapy 0 i 1 zakończone. Kod etapu 2 (loader) gotowy.
+- Pierwsze pełne ładowanie jeszcze niewykonane: hipoteza UNIQUE (table_type, effective_date) jest niesprawdzona na całej historii.
+- Następne – porządki, każdy jako osobna zmiana:
+  - scalanie powtórzeń w narzędziach MCP (scal_powtorzenia),
+  - logika z server.py do modułów,
+  - usunięcie komendy nbp-mcp, która wypisuje tylko „Hello”,
+  - ta sama nazwa kolumny effective_date w obu widokach (v_mid_rate ma date),
+  - 5 uwag ruff (ISC004, SIM102).
+- Potem etap 3: query_sql.
 
 ## Testy
 - pytest (uv run pytest). Każda zmiana z testami.
