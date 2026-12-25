@@ -1,29 +1,14 @@
-import asyncio
-
-import httpx2
 from mcp.server import MCPServer
 
-from nbp_mcp import klient
 from nbp_mcp.formatowanie import (
-    MAKS_WIERSZY,
-    formatuj,
-    formatuj_zloto,
-    inne_tabele,
     komunikat_brak_danych,
     komunikat_brak_zlota,
-    podsumuj,
-    podsumuj_zloto,
+    odpowiedz_kursy,
+    odpowiedz_zloto,
 )
-from nbp_mcp.klient import (
-    LIMIT_DNI_RATES,
-    LIMIT_DNI_TABLES,
-    LIMIT_DNI_ZLOTO,
-    NAJWCZESNIEJSZA_DATA_ZLOTO,
-    TABELE,
-    BladNBP,
-    BrakDanych,
-)
-from nbp_mcp.walidacja import waliduj_kody, waliduj_okres
+from nbp_mcp.klient import NAJWCZESNIEJSZA_DATA_ZLOTO, BladNBP, BrakDanych
+from nbp_mcp.notowania import pobierz_kursy, pobierz_zloto
+from nbp_mcp.walidacja import waliduj_kody, waliduj_okres, waliduj_tabele
 
 mcp = MCPServer("nbp")
 
@@ -81,74 +66,11 @@ async def kursy_walut(
     dla każdej waluty (min, max, średnia, pierwszy i ostatni kurs, liczba notowań).
     """
     try:
-        # --- walidacja ---
-        if not isinstance(tabela, str) or tabela.strip().upper() not in TABELE:
-            raise BladNBP(f"Tabela musi być jedną z: A, B, C (podano: {tabela!r}).")
-        tabela = tabela.strip().upper()
+        tabela = waliduj_tabele(tabela)
         lista_kodow = waliduj_kody(kody)
         od, do = waliduj_okres(data_od, data_do, ostatnie)
-
-        t = tabela.lower()
-        async with httpx2.AsyncClient() as client:
-            # --- wybór endpointu: mniej zapytań do API (tabela C zawsze przez /tables) ---
-            uzyj_rates = klient.wybierz_rates(tabela, lista_kodow, od, do)
-
-            uwagi: list[str] = []
-            if uzyj_rates:
-                wiersze, brak_kodu, brak_danych = [], [], []
-                bez_danych = []
-
-                async def dla_kodu(kod):
-                    try:
-                        return kod, await klient.pobierz_wiele(
-                            client, f"exchangerates/rates/{t}/{kod.lower()}", od, do, ostatnie, LIMIT_DNI_RATES
-                        )
-                    except BrakDanych:
-                        return kod, None
-
-                for kod, odp in await asyncio.gather(*(dla_kodu(k) for k in lista_kodow)):
-                    if odp is None:
-                        bez_danych.append(kod)
-                    else:
-                        wiersze += klient.z_rates(odp)
-                if bez_danych:
-                    # 404 z /rates nie mówi, czy waluty nie ma w tabeli, czy brak danych z tych dni
-                    # – sprawdzamy w bieżącej tabeli.
-                    biezaca = klient.z_tabel([await klient.pobierz(client, f"exchangerates/tables/{t}")])
-                    w_tabeli = {w["code"] for w in biezaca}
-                    for kod in bez_danych:
-                        (brak_danych if kod in w_tabeli else brak_kodu).append(kod)
-                    for kod in brak_kodu:
-                        uwagi.append(
-                            f"Waluty {kod} nie ma w tabeli {tabela} – może być w tabeli {inne_tabele(tabela)}."
-                        )
-                    for kod in brak_danych:
-                        uwagi.append(komunikat_brak_danych(tabela, od, do, ostatnie, kod))
-            else:
-                odp = await klient.pobierz_wiele(client, f"exchangerates/tables/{t}", od, do, ostatnie, LIMIT_DNI_TABLES)
-                wiersze = klient.z_tabel(odp)
-                if lista_kodow is not None:
-                    znalezione = {w["code"] for w in wiersze}
-                    for kod in lista_kodow:
-                        if kod not in znalezione:
-                            uwagi.append(
-                                f"Waluty {kod} nie ma w tabeli {tabela} (w zwróconych notowaniach) – "
-                                f"może być w tabeli {inne_tabele(tabela)}."
-                            )
-                    kolejnosc = {k: i for i, k in enumerate(lista_kodow)}
-                    wiersze = [w for w in wiersze if w["code"] in kolejnosc]
-                    wiersze.sort(key=lambda w: (w["effectiveDate"], kolejnosc[w["code"]]))
-
-        if not wiersze:
-            return "\n".join(uwagi) if uwagi else komunikat_brak_danych(tabela, od, do, ostatnie)
-        if uzyj_rates:
-            kolejnosc = {k: i for i, k in enumerate(lista_kodow)}
-            wiersze.sort(key=lambda w: (w["effectiveDate"], kolejnosc[w["code"]]))
-
-        tresc = podsumuj(wiersze, tabela) if len(wiersze) > MAKS_WIERSZY else formatuj(wiersze, tabela)
-        if uwagi:
-            tresc += "\n\nUwagi:\n" + "\n".join(uwagi)
-        return tresc
+        wiersze, uwagi = await pobierz_kursy(tabela, lista_kodow, od, do, ostatnie)
+        return odpowiedz_kursy(wiersze, uwagi, tabela, od, do, ostatnie)
     except BrakDanych:
         return komunikat_brak_danych(tabela, od, do, ostatnie)
     except BladNBP as e:
@@ -191,16 +113,8 @@ async def cena_zlota(
         od, do = waliduj_okres(
             data_od, data_do, ostatnie, NAJWCZESNIEJSZA_DATA_ZLOTO, co="ceny złota", czego="cen złota"
         )
-        async with httpx2.AsyncClient() as client:
-            odpowiedzi = await klient.pobierz_wiele(client, "cenyzlota", od, do, ostatnie, LIMIT_DNI_ZLOTO)
-        # Ujednolicamy do kluczy używanych przez _statystyki (effectiveDate).
-        wiersze = [
-            {"effectiveDate": w["data"], "cena": w["cena"]} for odpowiedz in odpowiedzi for w in odpowiedz
-        ]
-        if not wiersze:
-            return komunikat_brak_zlota(od, do, ostatnie)
-        wiersze.sort(key=lambda w: w["effectiveDate"])
-        return podsumuj_zloto(wiersze) if len(wiersze) > MAKS_WIERSZY else formatuj_zloto(wiersze)
+        wiersze = await pobierz_zloto(od, do, ostatnie)
+        return odpowiedz_zloto(wiersze, od, do, ostatnie)
     except BrakDanych:
         return komunikat_brak_zlota(od, do, ostatnie)
     except BladNBP as e:

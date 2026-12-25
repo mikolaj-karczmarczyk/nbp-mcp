@@ -1,9 +1,16 @@
-"""Walidacja parametrów narzędzi MCP (daty, okres, kody walut)."""
+"""Walidacja parametrów narzędzi MCP (tabela, daty, okres, kody walut)."""
 
 import re
 from datetime import date
 
-from nbp_mcp.klient import LIMIT_OSTATNIE, NAJWCZESNIEJSZA_DATA, BladNBP
+from nbp_mcp.klient import LIMIT_OSTATNIE, NAJWCZESNIEJSZA_DATA, TABELE, BladNBP
+
+
+def waliduj_tabele(tabela: str) -> str:
+    """Litera tabeli (A, B, C) bez spacji i wielką literą."""
+    if not isinstance(tabela, str) or tabela.strip().upper() not in TABELE:
+        raise BladNBP(f"Tabela musi być jedną z: A, B, C (podano: {tabela!r}).")
+    return tabela.strip().upper()
 
 
 def parsuj_date(

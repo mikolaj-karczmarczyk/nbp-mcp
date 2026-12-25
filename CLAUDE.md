@@ -9,11 +9,13 @@
 - Inne źródła danych (np. stopy procentowe, RCN) nie należą do tego projektu.
 
 ## Architektura
-- server.py (katalog główny): punkt wejścia serwera MCP (stdio), tylko definicje narzędzi. Nie przenoś bez uzgodnienia.
+- server.py (katalog główny): punkt wejścia serwera MCP (stdio), tylko definicje narzędzi, ich opisy i obsługa błędów. Nie przenoś bez uzgodnienia.
 - src/nbp_mcp/: kod biblioteczny (klient API, baza danych, loader).
   - klient.py: zapytania do API, podział zakresów dat, ujednolicanie odpowiedzi. BladPrzejsciowy (sieć, 5xx) = błąd wart ponowienia;
     ponawia tylko loader, narzędzia MCP nie.
-  - walidacja.py: sprawdzanie parametrów narzędzi MCP (daty, okres, kody walut).
+  - notowania.py: pobieranie dla narzędzi MCP – wybór /rates albo /tables, scalenie odpowiedzi, uwagi o brakujących walutach.
+    klient.pobierz i klient.pobierz_wiele wołane przez moduł klient (testy podmieniają klient.pobierz).
+  - walidacja.py: sprawdzanie parametrów narzędzi MCP (tabela, daty, okres, kody walut).
   - formatowanie.py: teksty odpowiedzi narzędzi MCP (listy, podsumowania, komunikaty o braku danych).
   - schemat.sql: schemat bazy (CREATE … IF NOT EXISTS), czytany przez importlib.resources (jest w wheelu).
   - baza.py: polacz(sciezka, tylko_odczyt=False) – zawsze PRAGMA foreign_keys = ON, tryb tylko do odczytu przez URI mode=ro;
@@ -93,7 +95,6 @@
   - numeracja tabel A, B i C jest ciągła w każdym roku (liczba tabel = najwyższy numer).
 - Następne – porządki, każdy jako osobna zmiana:
   - scalanie powtórzeń w narzędziach MCP (scal_powtorzenia),
-  - logika z server.py do modułów,
   - usunięcie komendy nbp-mcp, która wypisuje tylko „Hello”,
   - ta sama nazwa kolumny effective_date w obu widokach (v_mid_rate ma date),
   - 11 uwag ruff (ISC004, SIM102 oraz 6 × SIM117 w tests/test_baza.py).

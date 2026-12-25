@@ -164,6 +164,15 @@ def komunikat_brak_danych(tabela: str, od, do, ostatnie, kod: str | None = None)
 def inne_tabele(tabela: str) -> str:
     return " lub ".join(t for t in TABELE if t != tabela)
 
+def odpowiedz_kursy(wiersze: list[dict], uwagi: list[str], tabela: str, od, do, ostatnie) -> str:
+    """Pełna odpowiedź narzędzia: lista albo podsumowanie (ponad MAKS_WIERSZY) i uwagi."""
+    if not wiersze:
+        return "\n".join(uwagi) if uwagi else komunikat_brak_danych(tabela, od, do, ostatnie)
+    tresc = podsumuj(wiersze, tabela) if len(wiersze) > MAKS_WIERSZY else formatuj(wiersze, tabela)
+    if uwagi:
+        tresc += "\n\nUwagi:\n" + "\n".join(uwagi)
+    return tresc
+
 # ---------- ceny złota ----------
 
 OPIS_ZLOTA = "Cena 1 g złota (próby 1000) wyliczona przez NBP, w PLN"
@@ -198,4 +207,10 @@ def podsumuj_zloto(wiersze: list[dict]) -> str:
         f"{OPIS_ZLOTA} – {_notowan(len(wiersze))}:",
         *_statystyki("cena", wiersze, "cena", miejsca=2),
     ])
+
+def odpowiedz_zloto(wiersze: list[dict], od, do, ostatnie) -> str:
+    """Pełna odpowiedź narzędzia: lista albo podsumowanie (ponad MAKS_WIERSZY)."""
+    if not wiersze:
+        return komunikat_brak_zlota(od, do, ostatnie)
+    return podsumuj_zloto(wiersze) if len(wiersze) > MAKS_WIERSZY else formatuj_zloto(wiersze)
 
