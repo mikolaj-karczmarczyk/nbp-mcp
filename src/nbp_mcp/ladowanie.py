@@ -73,12 +73,14 @@ class Wynik:
     wstawione: int = 0
     pominiete: int = 0
     powtorzenia: int = 0
+    zerowe: int = 0  # niezapisane kursy średnie równe 0 (poza wstawionymi i pominiętymi)
     ostrzezenia: list[str] = field(default_factory=list)
 
     def dodaj(self, inny: "Wynik") -> None:
         self.wstawione += inny.wstawione
         self.pominiete += inny.pominiete
         self.powtorzenia += inny.powtorzenia
+        self.zerowe += inny.zerowe
         self.ostrzezenia += inny.ostrzezenia
 
 
@@ -319,11 +321,15 @@ def _zapisz_fakt(
 ) -> None:
     """Wstawia fakt albo go pomija; inna wartość w bazie = ostrzeżenie, bez nadpisania."""
     wiersz = {**klucz, **wartosci, **dodatkowe}
-    kursor = db.execute(
-        f"INSERT INTO {tabela} ({', '.join(wiersz)}) VALUES ({', '.join('?' * len(wiersz))}) "
-        f"ON CONFLICT ({', '.join(klucz)}) DO NOTHING",
-        tuple(wiersz.values()),
-    )
+    try:
+        kursor = db.execute(
+            f"INSERT INTO {tabela} ({', '.join(wiersz)}) VALUES ({', '.join('?' * len(wiersz))}) "
+            f"ON CONFLICT ({', '.join(klucz)}) DO NOTHING",
+            tuple(wiersz.values()),
+        )
+    except sqlite3.IntegrityError as e:
+        odrzucone = ", ".join(f"{pole} {wartosc}" for pole, wartosc in wartosci.items())
+        raise BladNBP(f"{opis}: baza odrzuciła {odrzucone} ({e}).") from e
     if kursor.rowcount == 1:
         wynik.wstawione += 1
         return
@@ -357,12 +363,18 @@ def _zapisz_kursy(db: sqlite3.Connection, load_id: int, zrodlo: str, odpowiedz: 
         for w in wiersze:
             if any(w[pole] is None for pole in pola):
                 raise BladNBP(f"Tabela nr {w['no']}: brak kursu {'/'.join(pola)} dla waluty {w['code']}.")
+            opis = f"{w['code']} (tabela {zrodlo}) {w['effectiveDate']}"
+            # Kurs średni poniżej dokładności zapisu NBP (np. ZWR w lutym 2009). Tylko A i B: zero w C to błąd.
+            if pola == ("mid",) and w["mid"] == 0:
+                wynik.zerowe += 1
+                wynik.ostrzezenia.append(f"{opis}: kurs 0 w tabeli nr {w['no']}, nie zapisano")
+                continue
             _zapisz_fakt(
                 db, tabela_faktow,
                 klucz={"table_id": table_id, "currency_code": w["code"]},
                 wartosci={pole: _na_float(w[pole]) for pole in pola},
                 dodatkowe={},
-                opis=f"{w['code']} (tabela {zrodlo}) {w['effectiveDate']}",
+                opis=opis,
                 wynik=wynik,
             )
     return wynik
@@ -457,7 +469,8 @@ def _wypisz_podsumowanie(plany: list[Plan], wyniki: dict[str, Wynik]) -> None:
         else:
             w = wyniki[plan.zrodlo]
             print(f"  {nazwa} {plan.od} – {plan.do}: wstawione {w.wstawione}, pominięte {w.pominiete}, "
-                  f"usunięte powtórzenia {w.powtorzenia}, ostrzeżenia {len(w.ostrzezenia)}")
+                  f"usunięte powtórzenia {w.powtorzenia}, ostrzeżenia {len(w.ostrzezenia)}, "
+                  f"w tym kursy zerowe {w.zerowe}")
 
 
 def _wykonaj_przebieg(db: sqlite3.Connection, opcje: argparse.Namespace, plany: list[Plan], pauza: Callable) -> int:

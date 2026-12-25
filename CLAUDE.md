@@ -35,6 +35,9 @@
 - Pierwsza tabela C (publikacja 2002-01-02) ma datę notowania 2001-12-31 – dlatego dim_date zaczyna się w 2001 r.
 - Ta sama waluta może być jednocześnie w tabelach A i B, np. USD w 2002 r. Nazwy mogą się różnić: w B „dolar USA”,
   w A „dolar amerykański” (dopiero od 2004-05-04).
+- ZWR ma kurs 0.0000 w tabelach 6/B/NBP/2009 (2009-02-11) i 7/B/NBP/2009 (2009-02-18): hiperinflacja zeszła poniżej dokładności
+  zapisu NBP. Od 2009-02-25 kurs skacze do 0.043749 pod tym samym kodem, więc zmian procentowych ZWR przez tę datę nie wolno liczyć.
+  W bazie tych dwóch zer nie ma: zapytanie porównałoby skok z ostatnim niezerowym kursem.
 
 ## Baza danych (SQLite)
 - Plik: data/nbp.db, poza gitem.
@@ -64,6 +67,8 @@
 - Błędy zakresu dat sprawdzane są na starcie dla wszystkich źródeł naraz, bez wiersza w meta_load.
 - Pominięta tabela z inną datą lub typem niż w bazie = błąd (inaczej dwie tabele zlałyby się w jedną).
   Pominięty fakt z inną wartością = ostrzeżenie, bez nadpisywania.
+- Kurs średni (A, B) równy dokładnie 0: fakt nie jest zapisywany (CHECK mid > 0 zostaje), tylko ostrzeżenie i osobna liczba
+  w podsumowaniu, poza rows_inserted i rows_skipped. Kurs ujemny, zero w tabeli C i w cenie złota = błąd przebiegu.
 - Decimal → float tylko w jednym miejscu (_na_float), przed zapisem i przed porównaniem – inaczej fałszywe różnice.
 - Powtórzony kod w jednej tabeli: scalany przed zapisem (klient.scal_powtorzenia), żeby ON CONFLICT nie ukrył powtórzeń
   w rows_skipped. O zgodności decydują tylko kursy (różne = błąd); nazwa: pierwsza niepusta.

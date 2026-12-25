@@ -292,6 +292,94 @@ def test_powtorzony_kod_rozne_kursy_to_blad(laduj, api, db):
     assert ile(db, "dim_nbp_table") == ile(db, "dim_currency") == 0
 
 
+# ---------- kursy zerowe i fakty odrzucone przez bazę ----------
+
+
+def tabela_b(*tabele):
+    """Jak tabela_a, ale tabela B."""
+    return lambda sciezka: [{**tabela, "table": "B"} for tabela in tabela_a(*tabele)(sciezka)]
+
+
+ZERA_ZWR = (
+    ("5/B/NBP/2009", "2009-02-04", [("ZWR", "dolar Zimbabwe", "0.0001"), ("AFN", "afgani", "0.07")]),
+    ("6/B/NBP/2009", "2009-02-11", [("ZWR", "dolar Zimbabwe", "0.0000"), ("AFN", "afgani", "0.07")]),
+    ("7/B/NBP/2009", "2009-02-18", [("ZWR", "dolar Zimbabwe", "0")]),  # bez kropki: int, nie Decimal
+)
+LUTY_2009 = ("--zrodla", "B", "--od", "2009-02-04", "--do", "2009-02-18")
+
+
+def test_kurs_zerowy_pominiety_z_ostrzezeniem(laduj, api, db, capsys):
+    api.podmien("tables/b", tabela_b(*ZERA_ZWR))
+    assert laduj(*LUTY_2009) == 0
+    assert db.execute("SELECT table_no, currency_code, mid FROM v_mid_rate ORDER BY 1, 2").fetchall() == [
+        ("5/B/NBP/2009", "AFN", 0.07), ("5/B/NBP/2009", "ZWR", 0.0001), ("6/B/NBP/2009", "AFN", 0.07)]
+    assert ile(db, "dim_nbp_table") == 3  # nagłówki wszystkich tabel, także tej z samym zerem
+    assert waluta(db, "ZWR") == ("dolar Zimbabwe", "2009-02-18", None)
+    assert przebiegi(db) == [("ok", 6, 0, None)]
+    wyjscie = capsys.readouterr().out
+    for numer, data in (("6/B/NBP/2009", "2009-02-11"), ("7/B/NBP/2009", "2009-02-18")):
+        assert f"Ostrzeżenie – ZWR (tabela B) {data}: kurs 0 w tabeli nr {numer}" in wyjscie
+    assert "wstawione 6, pominięte 0, usunięte powtórzenia 0, ostrzeżenia 2, w tym kursy zerowe 2" in wyjscie
+
+
+def test_ponowny_przebieg_z_kursem_zerowym(laduj, api, db, capsys):
+    api.podmien("tables/b", tabela_b(*ZERA_ZWR))
+    laduj(*LUTY_2009)
+    capsys.readouterr()
+    assert laduj(*LUTY_2009) == 0
+    assert przebiegi(db) == [("ok", 6, 0, None), ("ok", 0, 6, None)]
+    assert "w tym kursy zerowe 2" in capsys.readouterr().out
+
+
+def test_kursy_zerowe_sumowane_z_kilku_fragmentow(laduj, api, db, capsys):
+    """Jak w pełnym ładowaniu: granica fragmentu wypada między dwoma zerami ZWR."""
+    api.podmien("tables/b/2008-11-17/2009-02-17", tabela_b(*ZERA_ZWR[:2]))
+    api.podmien("tables/b/2009-02-18", tabela_b(ZERA_ZWR[2]))
+    assert laduj("--zrodla", "B", "--od", "2008-11-17", "--do", "2009-02-18") == 0
+    assert len(api) == 2
+    assert przebiegi(db) == [("ok", 6, 0, None)]
+    assert "ostrzeżenia 2, w tym kursy zerowe 2" in capsys.readouterr().out
+
+
+def test_kurs_zerowy_w_tabeli_a_tez_pominiety(laduj, api, db):
+    assert laduj_dzien(laduj, api, "2025-03-12", ("USD", "dolar", "0"), ("EUR", "euro", "4.5")) == 0
+    assert db.execute("SELECT currency_code FROM fact_mid_rate").fetchall() == [("EUR",)]
+    assert przebiegi(db) == [("ok", 2, 0, None)]
+
+
+def test_kurs_ujemny_to_blad(laduj, api, db):
+    assert laduj_dzien(laduj, api, "2025-03-12", ("EUR", "euro", "4.5"), ("USD", "dolar", "-0.0001")) == 1
+    status, wstawione, pominiete, blad = przebiegi(db)[0]
+    assert (status, wstawione, pominiete) == ("error", 0, 0)
+    assert "USD (tabela A) 2025-03-12: baza odrzuciła mid -0.0001" in blad
+    assert "CHECK" in blad and "EUR" not in blad
+    assert ile(db, "dim_nbp_table") == ile(db, "fact_mid_rate") == 0
+
+
+@pytest.mark.parametrize(("bid", "ask"), [("0", "0"), ("0", "4.1"), ("3.9", "0")])
+def test_zero_w_tabeli_c_to_blad(laduj, api, db, bid, ask):
+    api.podmien("tables/c", lambda _: [{
+        "table": "C", "no": "50/C/NBP/2025", "tradingDate": "2025-03-11", "effectiveDate": "2025-03-12",
+        "rates": [{"code": "USD", "currency": "dolar", "bid": Decimal(bid), "ask": Decimal(ask)}],
+    }])
+    assert laduj("--zrodla", "C", "--od", "2025-03-12", "--do", "2025-03-12") == 1
+    status, *_, blad = przebiegi(db)[0]
+    assert status == "error"
+    assert f"USD (tabela C) 2025-03-12: baza odrzuciła bid {float(bid)}, ask {float(ask)}" in blad
+    assert ile(db, "dim_nbp_table") == ile(db, "fact_bid_ask_rate") == 0
+
+
+@pytest.mark.parametrize("cena", ["0", "-1.5"])
+def test_zla_cena_zlota_to_blad(laduj, api, db, cena):
+    api.podmien("cenyzlota", lambda _: [
+        {"data": "2025-03-11", "cena": Decimal("370.5")}, {"data": "2025-03-12", "cena": Decimal(cena)}])
+    assert laduj("--zrodla", "zloto", *TYDZIEN) == 1
+    status, wstawione, _, blad = przebiegi(db)[0]
+    assert (status, wstawione) == ("error", 0)
+    assert f"Złoto 2025-03-12: baza odrzuciła price {float(cena)}" in blad
+    assert ile(db, "fact_gold_price") == 0
+
+
 # ---------- nazwy walut ----------
 
 
