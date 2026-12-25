@@ -17,10 +17,11 @@
     klient.pobierz i klient.pobierz_wiele wołane przez moduł klient (testy podmieniają klient.pobierz).
   - walidacja.py: sprawdzanie parametrów narzędzi MCP (tabela, daty, okres, kody walut).
   - formatowanie.py: teksty odpowiedzi narzędzi MCP (listy, podsumowania, komunikaty o braku danych).
-  - schemat.sql: schemat bazy (CREATE … IF NOT EXISTS), czytany przez importlib.resources (jest w wheelu).
+  - schemat.sql: schemat bazy (tabele: CREATE TABLE IF NOT EXISTS, widoki: DROP + CREATE), czytany przez importlib.resources (jest w wheelu).
   - baza.py: polacz(sciezka, tylko_odczyt=False) – zawsze PRAGMA foreign_keys = ON, tryb tylko do odczytu przez URI mode=ro;
     utworz_baze(sciezka) – idempotentne (katalog, schemat, dim_date 2001-01-01…2035-12-31).
-    `uv run python -m nbp_mcp.baza` tworzy data/nbp.db. Nie migruje istniejącej bazy do nowego schematu.
+    `uv run python -m nbp_mcp.baza` tworzy data/nbp.db. W istniejącej bazie dodaje brakujące tabele
+    i odświeża widoki; istniejących tabel nie migruje do nowego schematu.
   - ladowanie.py: loader CLI, `uv run python -m nbp_mcp.ladowanie [--od RRRR-MM-DD] [--do RRRR-MM-DD] [--zrodla A,B,C,zloto]`.
     Zasady w sekcji „Loader”.
 - httpx2 (klient HTTP) jest jawną zależnością w pyproject.toml, nie tylko pośrednio przez mcp.
@@ -52,7 +53,9 @@
 - Nazwy kolumn według pól JSON API NBP w snake_case (np. effectiveDate → effective_date), z wyjątkami tam, gdzie nazwa z API
   jest niejednoznaczna lub polska: table → table_type, no → table_no, currency → name (w widokach currency_name),
   code → currency_code (poza dim_currency), data → date, cena → price.
-  Niezamierzony wyjątek: effectiveDate → date w widoku v_mid_rate (do ujednolicenia, patrz „Stan etapów”).
+- Widoki nie zawierają danych: schemat.sql odtwarza je przy każdym utworz_baze (DROP VIEW IF EXISTS + CREATE VIEW,
+  wszystkie w jednej transakcji – po błędzie zostają stare). Zmiana widoku = zmiana w schemat.sql i ponowne `python -m nbp_mcp.baza`.
+  Tabele: wyłącznie CREATE TABLE IF NOT EXISTS; schemat.sql nigdy ich nie usuwa.
 - Tabele STRICT, daty jako TEXT 'YYYY-MM-DD', PRAGMA foreign_keys = ON przy każdym połączeniu.
 - Ładowanie idempotentne: klucze naturalne UNIQUE + INSERT … ON CONFLICT (<klucz naturalny>) DO NOTHING – zawsze z jawnym celem konfliktu.
   Pominięte ma być tylko ponowne wstawienie tego samego klucza naturalnego; naruszenie każdego innego ograniczenia
@@ -96,7 +99,6 @@
   - ponowne ładowanie tabeli A i części B nie wstawiło żadnego wiersza,
   - numeracja tabel A, B i C jest ciągła w każdym roku (liczba tabel = najwyższy numer).
 - Następne – porządki, każdy jako osobna zmiana:
-  - ta sama nazwa kolumny effective_date w obu widokach (v_mid_rate ma date),
   - komunikat loadera o starym schemacie: nie może radzić usunięcia bazy (_otworz_baze w ladowanie.py),
   - 11 uwag ruff (ISC004, SIM102 oraz 6 × SIM117 w tests/test_baza.py).
 - Potem etap 3: query_sql.

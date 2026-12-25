@@ -121,7 +121,7 @@ def test_pelny_przebieg(laduj, api, db, capsys):
     (zloto,) = odpowiedz_api(f"cenyzlota/{dzien}")
     usd, usd_c = a["rates"][0], c["rates"][0]
     assert db.execute(
-        "SELECT * FROM v_mid_rate WHERE date = ? AND table_type = 'A' AND currency_code = 'USD'", (dzien,)
+        "SELECT * FROM v_mid_rate WHERE effective_date = ? AND table_type = 'A' AND currency_code = 'USD'", (dzien,)
     ).fetchall() == [(dzien, "A", a["no"], "USD", "dolar amerykański", float(usd["mid"]))]
     assert db.execute(
         "SELECT effective_date, trading_date, table_no, bid, ask FROM v_bid_ask_rate "

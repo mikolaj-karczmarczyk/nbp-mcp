@@ -1,6 +1,7 @@
 """Baza SQLite: połączenia i tworzenie schematu.
 
-Uruchomienie `uv run python -m nbp_mcp.baza` tworzy (lub uzupełnia) data/nbp.db.
+Uruchomienie `uv run python -m nbp_mcp.baza` tworzy data/nbp.db, a w istniejącej
+bazie dodaje brakujące tabele i odświeża widoki (danych nie zmienia).
 """
 
 import sqlite3
@@ -48,7 +49,7 @@ def _dni():
 
 
 def utworz_baze(sciezka: str | Path) -> None:
-    """Tworzy katalog, schemat i wypełnia dim_date. Wywołanie jest idempotentne."""
+    """Tworzy katalog i schemat, odświeża widoki i wypełnia dim_date. Wywołanie jest idempotentne."""
     sciezka = Path(sciezka)
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     schemat = files("nbp_mcp").joinpath("schemat.sql").read_text(encoding="utf-8")

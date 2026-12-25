@@ -1,6 +1,6 @@
 -- Schemat bazy danych NBP (SQLite 3.37+, tabele STRICT).
 -- Każde połączenie musi włączać PRAGMA foreign_keys = ON (robi to baza.polacz).
--- IF NOT EXISTS: ponowne wykonanie skryptu niczego nie zmienia.
+-- Ponowne wykonanie skryptu: tabele (IF NOT EXISTS) i dane zostają bez zmian, widoki są tworzone od nowa.
 
 -- Rejestr uruchomień loadera.
 CREATE TABLE IF NOT EXISTS meta_load (
@@ -81,17 +81,25 @@ CREATE TABLE IF NOT EXISTS fact_gold_price (
   load_id INTEGER NOT NULL REFERENCES meta_load(id)
 ) STRICT;
 
-CREATE VIEW IF NOT EXISTS v_mid_rate AS
-SELECT t.effective_date AS date, t.table_type, t.table_no,
+-- Widoki nie zawierają danych, więc są zawsze odtwarzane z bieżącej definicji.
+-- Jedna transakcja: po błędzie zostają stare (wycofuje ją zamknięcie połączenia).
+BEGIN IMMEDIATE;
+
+DROP VIEW IF EXISTS v_mid_rate;
+CREATE VIEW v_mid_rate AS
+SELECT t.effective_date, t.table_type, t.table_no,
        r.currency_code, c.name AS currency_name, r.mid
 FROM fact_mid_rate r
 JOIN dim_nbp_table t ON t.id = r.table_id
 JOIN dim_currency  c ON c.code = r.currency_code;
 
-CREATE VIEW IF NOT EXISTS v_bid_ask_rate AS
+DROP VIEW IF EXISTS v_bid_ask_rate;
+CREATE VIEW v_bid_ask_rate AS
 SELECT t.effective_date, t.trading_date, t.table_no,
        r.currency_code, c.name AS currency_name, r.bid, r.ask,
        r.ask - r.bid AS spread
 FROM fact_bid_ask_rate r
 JOIN dim_nbp_table t ON t.id = r.table_id
 JOIN dim_currency  c ON c.code = r.currency_code;
+
+COMMIT;

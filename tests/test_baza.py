@@ -268,6 +268,69 @@ def test_tylko_do_odczytu_nie_tworzy_pliku(tmp_path):
 
 # --- widoki ---
 
+STARY_V_MID_RATE = """
+CREATE VIEW v_mid_rate AS
+SELECT t.effective_date AS date, t.table_type, t.table_no,
+       r.currency_code, c.name AS currency_name, r.mid
+FROM fact_mid_rate r
+JOIN dim_nbp_table t ON t.id = r.table_id
+JOIN dim_currency  c ON c.code = r.currency_code
+"""
+
+
+@pytest.fixture
+def stara_baza(dane):
+    """Baza z danymi w każdej tabeli i dawnym widokiem v_mid_rate (kolumna date)."""
+    with dane:
+        dane.execute("INSERT INTO fact_mid_rate VALUES (1, 'USD', 3.9876)")
+        dane.execute("INSERT INTO fact_bid_ask_rate VALUES (2, 'USD', 3.95, 4.03)")
+        dane.execute("INSERT INTO fact_gold_price VALUES ('2026-12-15', 512.34, 1)")
+        dane.execute("DROP VIEW v_mid_rate")
+        dane.execute(STARY_V_MID_RATE)
+    assert kolumny(dane, "v_mid_rate")[0] == "date"
+    return dane
+
+
+def kolumny(db, widok):
+    return [opis[0] for opis in db.execute(f"SELECT * FROM {widok}").description]
+
+
+def zawartosc(db):
+    return {tabela: db.execute(f"SELECT * FROM {tabela} ORDER BY 1, 2").fetchall() for tabela in TABELE}
+
+
+def test_kolumny_widokow(db):
+    assert kolumny(db, "v_mid_rate") == [
+        "effective_date", "table_type", "table_no", "currency_code", "currency_name", "mid",
+    ]
+    assert kolumny(db, "v_bid_ask_rate") == [
+        "effective_date", "trading_date", "table_no", "currency_code", "currency_name", "bid", "ask", "spread",
+    ]
+
+
+def test_utworz_baze_odswieza_stary_widok_i_zostawia_dane(sciezka, stara_baza):
+    przed = zawartosc(stara_baza)
+    assert all(przed.values())
+    utworz_baze(sciezka)
+    assert stara_baza.execute("SELECT effective_date, currency_code, mid FROM v_mid_rate").fetchall() == [
+        ("2026-12-15", "USD", 3.9876),
+    ]
+    assert obiekty(stara_baza, "view") == WIDOKI
+    assert zawartosc(stara_baza) == przed
+
+
+def test_blad_odswiezania_zostawia_stare_widoki(sciezka, stara_baza):
+    """Drugi widok nie daje się odtworzyć (nazwę zajmuje tabela), więc pierwszy też zostaje stary."""
+    with stara_baza:
+        stara_baza.execute("DROP VIEW v_bid_ask_rate")
+        stara_baza.execute("CREATE TABLE v_bid_ask_rate (x INTEGER) STRICT")
+    przed = zawartosc(stara_baza)
+    with pytest.raises(sqlite3.OperationalError, match="v_bid_ask_rate"):
+        utworz_baze(sciezka)
+    assert kolumny(stara_baza, "v_mid_rate")[0] == "date"
+    assert zawartosc(stara_baza) == przed
+
+
 def test_widok_v_mid_rate(dane):
     with dane:
         dane.execute("INSERT INTO fact_mid_rate VALUES (1, 'USD', 3.9876)")
