@@ -9,9 +9,6 @@ dependencies = [
     "mcp[cli]>=2.3.0",
 ]
 
-[project.scripts]
-nbp-mcp = "nbp_mcp:main"
-
 [build-system]
 requires = ["uv_build>=0.13.16,<0.14.0"]
 build-backend = "uv_build"

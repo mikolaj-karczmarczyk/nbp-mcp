@@ -96,7 +96,6 @@
   - ponowne ładowanie tabeli A i części B nie wstawiło żadnego wiersza,
   - numeracja tabel A, B i C jest ciągła w każdym roku (liczba tabel = najwyższy numer).
 - Następne – porządki, każdy jako osobna zmiana:
-  - usunięcie komendy nbp-mcp, która wypisuje tylko „Hello”,
   - ta sama nazwa kolumny effective_date w obu widokach (v_mid_rate ma date),
   - komunikat loadera o starym schemacie: nie może radzić usunięcia bazy (_otworz_baze w ladowanie.py),
   - 11 uwag ruff (ISC004, SIM102 oraz 6 × SIM117 w tests/test_baza.py).
