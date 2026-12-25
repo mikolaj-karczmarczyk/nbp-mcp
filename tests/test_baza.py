@@ -10,7 +10,7 @@ TABELE = {
     "meta_load", "dim_currency", "dim_date", "dim_nbp_table",
     "fact_mid_rate", "fact_bid_ask_rate", "fact_gold_price",
 }
-WIDOKI = {"v_mid_rate", "v_bid_ask_rate"}
+WIDOKI = {"v_mid_rate", "v_bid_ask_rate", "v_gold_price"}
 # 2001-01-01 .. 2035-12-31: 35 lat po 365 dni + 8 dni przestępnych (2004–2032).
 LICZBA_DNI = 12_783
 
@@ -274,13 +274,14 @@ JOIN dim_currency  c ON c.code = r.currency_code
 
 @pytest.fixture
 def stara_baza(dane):
-    """Baza z danymi w każdej tabeli i dawnym widokiem v_mid_rate (kolumna date)."""
+    """Baza z danymi w każdej tabeli, dawnym widokiem v_mid_rate (kolumna date) i bez v_gold_price."""
     with dane:
         dane.execute("INSERT INTO fact_mid_rate VALUES (1, 'USD', 3.9876)")
         dane.execute("INSERT INTO fact_bid_ask_rate VALUES (2, 'USD', 3.95, 4.03)")
         dane.execute("INSERT INTO fact_gold_price VALUES ('2026-12-15', 512.34, 1)")
         dane.execute("DROP VIEW v_mid_rate")
         dane.execute(STARY_V_MID_RATE)
+        dane.execute("DROP VIEW v_gold_price")
     assert kolumny(dane, "v_mid_rate")[0] == "date"
     return dane
 
@@ -300,6 +301,7 @@ def test_kolumny_widokow(db):
     assert kolumny(db, "v_bid_ask_rate") == [
         "effective_date", "trading_date", "table_no", "currency_code", "currency_name", "bid", "ask", "spread",
     ]
+    assert kolumny(db, "v_gold_price") == ["effective_date", "price"]
 
 
 def test_utworz_baze_odswieza_stary_widok_i_zostawia_dane(sciezka, stara_baza):
@@ -309,6 +311,7 @@ def test_utworz_baze_odswieza_stary_widok_i_zostawia_dane(sciezka, stara_baza):
     assert stara_baza.execute("SELECT effective_date, currency_code, mid FROM v_mid_rate").fetchall() == [
         ("2026-12-15", "USD", 3.9876),
     ]
+    assert stara_baza.execute("SELECT * FROM v_gold_price").fetchall() == [("2026-12-15", 512.34)]
     assert obiekty(stara_baza, "view") == WIDOKI
     assert zawartosc(stara_baza) == przed
 
@@ -341,3 +344,9 @@ def test_widok_v_bid_ask_rate(dane):
         "2026-12-15", "2026-12-14", "242/C/NBP/2026", "USD", "dolar amerykański", 3.95, 4.03,
     )
     assert wiersz[7] == pytest.approx(4.03 - 3.95)
+
+
+def test_widok_v_gold_price(dane):
+    with dane:
+        dane.execute("INSERT INTO fact_gold_price VALUES ('2026-12-15', 512.34, 1)")
+    assert dane.execute("SELECT * FROM v_gold_price").fetchall() == [("2026-12-15", 512.34)]

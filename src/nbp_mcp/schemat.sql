@@ -102,4 +102,10 @@ FROM fact_bid_ask_rate r
 JOIN dim_nbp_table t ON t.id = r.table_id
 JOIN dim_currency  c ON c.code = r.currency_code;
 
+-- Data pod tą samą nazwą co w pozostałych widokach (w tabeli: date).
+DROP VIEW IF EXISTS v_gold_price;
+CREATE VIEW v_gold_price AS
+SELECT date AS effective_date, price
+FROM fact_gold_price;
+
 COMMIT;
