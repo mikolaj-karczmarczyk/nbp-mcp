@@ -18,7 +18,7 @@
   - schemat.sql: schemat bazy (CREATE … IF NOT EXISTS), czytany przez importlib.resources (jest w wheelu).
   - baza.py: polacz(sciezka, tylko_odczyt=False) – zawsze PRAGMA foreign_keys = ON, tryb tylko do odczytu przez URI mode=ro;
     utworz_baze(sciezka) – idempotentne (katalog, schemat, dim_date 2001-01-01…2035-12-31).
-    `uv run python -m nbp_mcp.baza` tworzy data/nbp.db. Nie migruje: po zmianie schematu przenieś lub usuń plik i utwórz bazę od nowa.
+    `uv run python -m nbp_mcp.baza` tworzy data/nbp.db. Nie migruje istniejącej bazy do nowego schematu.
   - ladowanie.py: loader CLI, `uv run python -m nbp_mcp.ladowanie [--od RRRR-MM-DD] [--do RRRR-MM-DD] [--zrodla A,B,C,zloto]`.
     Zasady w sekcji „Loader”.
 - httpx2 (klient HTTP) jest jawną zależnością w pyproject.toml, nie tylko pośrednio przez mcp.
@@ -38,9 +38,11 @@
 - ZWR ma kurs 0.0000 w tabelach 6/B/NBP/2009 (2009-02-11) i 7/B/NBP/2009 (2009-02-18): hiperinflacja zeszła poniżej dokładności
   zapisu NBP. Od 2009-02-25 kurs skacze do 0.043749 pod tym samym kodem, więc zmian procentowych ZWR przez tę datę nie wolno liczyć.
   W bazie tych dwóch zer nie ma: zapytanie porównałoby skok z ostatnim niezerowym kursem.
+- Brak ceny złota z 2018-11-12, choć tabela A z tego dnia jest: to brak w API, nie błąd ładowania.
 
 ## Baza danych (SQLite)
-- Plik: data/nbp.db, poza gitem.
+- Plik: data/nbp.db, poza gitem. Zawiera prawdziwe dane: nie usuwaj go i nie twórz od nowa bez wyraźnej zgody użytkownika
+  (także przy zmianie schematu). Testy tylko na bazie w tmp_path.
 - Nazwy tabel i kolumn po angielsku, snake_case.
 - Prefiksy: dim_ (wymiary), fact_ (fakty), meta_ (metadane), v_ (widoki), stg_ (staging).
 - Nazwy kolumn według pól JSON API NBP w snake_case (np. effectiveDate → effective_date), z wyjątkami tam, gdzie nazwa z API
@@ -84,14 +86,17 @@
 - 404 dla fragmentu do 14 dni = brak publikacji, 0 wierszy (dawniej tabela B wychodziła co około dwa tygodnie); dłuższy = błąd.
 
 ## Stan etapów
-- Etapy 0 i 1 zakończone. Kod etapu 2 (loader) gotowy.
-- Pierwsze pełne ładowanie jeszcze niewykonane: hipoteza UNIQUE (table_type, effective_date) jest niesprawdzona na całej historii.
+- Etapy 0, 1 i 2 zakończone. Pełna historia w data/nbp.db: A, B, C od 2002-01-02, złoto od 2013-01-02.
+- Sprawdzone na całej historii do 2026-12-25:
+  - hipoteza UNIQUE (table_type, effective_date) potwierdzona,
+  - ponowne ładowanie tabeli A i części B nie wstawiło żadnego wiersza,
+  - numeracja tabel A, B i C jest ciągła w każdym roku (liczba tabel = najwyższy numer).
 - Następne – porządki, każdy jako osobna zmiana:
   - scalanie powtórzeń w narzędziach MCP (scal_powtorzenia),
   - logika z server.py do modułów,
   - usunięcie komendy nbp-mcp, która wypisuje tylko „Hello”,
   - ta sama nazwa kolumny effective_date w obu widokach (v_mid_rate ma date),
-  - 5 uwag ruff (ISC004, SIM102).
+  - 11 uwag ruff (ISC004, SIM102 oraz 6 × SIM117 w tests/test_baza.py).
 - Potem etap 3: query_sql.
 
 ## Testy
