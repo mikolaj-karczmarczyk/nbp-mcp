@@ -13,7 +13,7 @@
 - src/nbp_mcp/: kod biblioteczny (klient API, baza danych, loader).
   - klient.py: zapytania do API, podział zakresów dat, ujednolicanie odpowiedzi. BladPrzejsciowy (sieć, 5xx) = błąd wart ponowienia;
     ponawia tylko loader, narzędzia MCP nie.
-  - notowania.py: pobieranie dla narzędzi MCP – wybór /rates albo /tables, scalenie odpowiedzi, uwagi o brakujących walutach.
+  - notowania.py: pobieranie dla narzędzi MCP – wybór /rates albo /tables, scalenie odpowiedzi i powtórzonych kodów, uwagi o brakujących walutach.
     klient.pobierz i klient.pobierz_wiele wołane przez moduł klient (testy podmieniają klient.pobierz).
   - walidacja.py: sprawdzanie parametrów narzędzi MCP (tabela, daty, okres, kody walut).
   - formatowanie.py: teksty odpowiedzi narzędzi MCP (listy, podsumowania, komunikaty o braku danych).
@@ -33,7 +33,9 @@
   Bez nazwy klient zwraca currency = None. Nagłówek jednej waluty i podsumowania biorą ostatnią znaną nazwę z wyniku,
   sam kod tylko, gdy nie ma jej żaden wiersz. Waluty grupuje się zawsze po kodzie, nigdy po nazwie.
 - Kod waluty może się powtórzyć w jednej tabeli (wpis na kraj): EUR w A i C 2–5 razy, do 2002-02-28; w tabeli B z 2002 r. np. XOF 7 razy.
-  W sprawdzonych tabelach kursy powtórzeń są identyczne. Dotyczy /tables; /rates zwraca jeden wpis (sprawdzone dla EUR z 2002-01-02).
+  W całej historii (do 2026-12-25) kursy powtórzeń są identyczne. Dotyczy /tables; /rates zwraca jeden wpis (sprawdzone dla EUR z 2002-01-02).
+  klient.z_tabel zwraca wszystkie wpisy; scala je klient.scal_powtorzenia, wspólna dla loadera i narzędzi MCP (notowania.py),
+  w narzędziach przed filtrowaniem walut i progiem 200 wierszy. Różne kursy = BladNBP: przerwany przebieg loadera albo tekst błędu z narzędzia.
 - Pierwsza tabela C (publikacja 2002-01-02) ma datę notowania 2001-12-31 – dlatego dim_date zaczyna się w 2001 r.
 - Ta sama waluta może być jednocześnie w tabelach A i B, np. USD w 2002 r. Nazwy mogą się różnić: w B „dolar USA”,
   w A „dolar amerykański” (dopiero od 2004-05-04).
@@ -94,9 +96,9 @@
   - ponowne ładowanie tabeli A i części B nie wstawiło żadnego wiersza,
   - numeracja tabel A, B i C jest ciągła w każdym roku (liczba tabel = najwyższy numer).
 - Następne – porządki, każdy jako osobna zmiana:
-  - scalanie powtórzeń w narzędziach MCP (scal_powtorzenia),
   - usunięcie komendy nbp-mcp, która wypisuje tylko „Hello”,
   - ta sama nazwa kolumny effective_date w obu widokach (v_mid_rate ma date),
+  - komunikat loadera o starym schemacie: nie może radzić usunięcia bazy (_otworz_baze w ladowanie.py),
   - 11 uwag ruff (ISC004, SIM102 oraz 6 × SIM117 w tests/test_baza.py).
 - Potem etap 3: query_sql.
 

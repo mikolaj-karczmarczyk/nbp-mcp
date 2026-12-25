@@ -73,11 +73,11 @@ async def _przez_rates(client, tabela: str, lista_kodow: list[str], od, do, osta
 async def _przez_tables(
     client, tabela: str, lista_kodow: list[str] | None, od, do, ostatnie
 ) -> tuple[list[dict], list[str]]:
-    """Całe tabele z /tables, ograniczone do podanych kodów (None = wszystkie waluty)."""
+    """Całe tabele z /tables bez powtórzonych kodów, ograniczone do podanych walut (None = wszystkie)."""
     odp = await klient.pobierz_wiele(
         client, f"exchangerates/tables/{tabela.lower()}", od, do, ostatnie, LIMIT_DNI_TABLES
     )
-    wiersze = klient.z_tabel(odp)
+    wiersze, _ = klient.scal_powtorzenia(klient.z_tabel(odp))
     if lista_kodow is None:
         return wiersze, []
     znalezione = {w["code"] for w in wiersze}

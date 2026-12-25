@@ -287,7 +287,7 @@ def test_z_tabel_stary_format(api, tabela, pola):
     wiersze = klient.z_tabel([odpowiedz])
     assert all(w["currency"] is None for w in wiersze)
     euro = [w for w in wiersze if w["code"] == "EUR"]
-    assert len(euro) == 2  # powtórzenia (wpis na kraj) zostają, klient ich nie scala
+    assert len(euro) == 2  # z_tabel zostawia powtórzenia (wpis na kraj), loader je liczy
     assert euro[0] == euro[1]
     assert all(isinstance(euro[0][pole], Decimal) for pole in pola)
 
@@ -302,8 +302,8 @@ def test_z_rates_stary_format(api):
 @pytest.mark.parametrize(
     ("argumenty", "poczatki"),
     [
-        ({"tabela": "A"}, ["USD", "EUR", "EUR", "CHF", "GBP", "JPY"]),
-        ({"tabela": "C"}, ["USD", "EUR", "EUR", "CHF", "GBP"]),
+        ({"tabela": "A"}, ["USD", "EUR", "CHF", "GBP", "JPY"]),
+        ({"tabela": "C"}, ["USD", "EUR", "CHF", "GBP"]),
         ({"tabela": "A", "kody": ["USD"]}, ["USD"]),  # przez /rates
         ({"tabela": "B"}, ["AFN afgani (Afganistan)", "MNT tugrik (Mongolia)",
                            "VES boliwar soberano (Wenezuela)"]),  # tabela B zawsze ma nazwy
