@@ -56,7 +56,10 @@ def tabela(odpowiedz: str) -> list[str]:
     "sql, oczekiwane",
     [
         ("SELECT mid FROM v_mid_rate WHERE currency_code = 'EUR' ORDER BY effective_date", ["mid", "4.25", "4.27"]),
-        ("SELECT * FROM v_gold_price", ["effective_date | price", "2026-12-14 | 512.34"]),
+        (
+            "SELECT * FROM v_gold_price",
+            ["effective_date | price | usd_effective_date | usd_mid | price_usd", "2026-12-14 | 512.34 | NULL | NULL | NULL"],
+        ),
         ("SELECT trading_date, bid, ask FROM v_bid_ask_rate", ["trading_date | bid | ask", "2026-12-14 | 3.9876 | 4.0682"]),
         ("WITH e AS (SELECT mid FROM v_mid_rate WHERE currency_code = 'EUR') SELECT count(*) AS n FROM e", ["n", "2"]),
         (CIAG.format(ile=4, co="sum(i) AS s"), ["s", "10"]),
@@ -300,7 +303,7 @@ def test_limit_dlugosci_sql(sciezka):
     [
         ("SELEC 1", ['near "SELEC": syntax error']),
         ("SELECT kurs FROM v_mid_rate", ["no such column: kurs", "v_mid_rate(effective_date, table_type,"]),
-        ("SELECT * FROM kursy", ["no such table: kursy", "v_gold_price(effective_date, price)"]),
+        ("SELECT * FROM kursy", ["no such table: kursy", "v_gold_price(effective_date, price,"]),
         ("SELECT nie_ma(1)", ["no such function: nie_ma"]),
         ("SELECT mid FROM v_mid_rate WHERE currency_code = \"USD\"", ['no such column: "USD"', "single-quotes"]),
         ("SELECT ?", ["Parametry (?, :nazwa) nie są obsługiwane"]),
@@ -347,6 +350,20 @@ def test_stary_schemat_bez_widoku(sciezka):
     db.close()
     odpowiedz = server.query_sql("SELECT * FROM v_gold_price")
     assert "Odśwież widoki: uv run python -m nbp_mcp.baza" in odpowiedz
+
+
+def test_stare_widoki_bez_kolumny(sciezka):
+    """Widoki sprzed dodania prev_mid: opis narzędzia zna kolumnę, a baza jeszcze nie."""
+    db = polacz(sciezka)
+    db.executescript(
+        "DROP VIEW v_gold_price; CREATE VIEW v_gold_price AS SELECT date AS effective_date, price FROM fact_gold_price;"
+        "DROP VIEW v_mid_rate; CREATE VIEW v_mid_rate AS SELECT currency_code, mid FROM fact_mid_rate;"
+    )
+    db.close()
+    odpowiedz = server.query_sql("SELECT prev_mid FROM v_mid_rate")
+    assert "no such column: prev_mid" in odpowiedz
+    assert "stare widoki. Odśwież je: uv run python -m nbp_mcp.baza" in odpowiedz
+    assert "v_mid_rate(currency_code, mid)" in odpowiedz
 
 
 def test_baza_zajeta_przez_loader(sciezka, monkeypatch):

@@ -213,6 +213,8 @@ def _opisz_blad(e: Exception, widoki: dict[str, list[str]]) -> str:
     opis = f"Błąd SQL: {tekst}"
     if "no such table: v_" in tekst.lower():
         opis += f"\nJeśli ten widok jest w opisie narzędzia, baza ma stary schemat. Odśwież widoki: {UTWORZ}"
+    if "no such column" in tekst:
+        opis += f"\nJeśli ta kolumna jest w opisie narzędzia, baza może mieć stare widoki. Odśwież je: {UTWORZ}"
     if "no such table" in tekst or "no such column" in tekst:
         opis += f"\n{kolumny}"
     return opis

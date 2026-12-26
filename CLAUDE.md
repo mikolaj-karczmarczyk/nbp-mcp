@@ -43,8 +43,12 @@
   w A „dolar amerykański” (dopiero od 2004-05-04).
 - ZWR ma kurs 0.0000 w tabelach 6/B/NBP/2009 (2009-02-11) i 7/B/NBP/2009 (2009-02-18): hiperinflacja zeszła poniżej dokładności
   zapisu NBP. Od 2009-02-25 kurs skacze do 0.043749 pod tym samym kodem, więc zmian procentowych ZWR przez tę datę nie wolno liczyć.
-  W bazie tych dwóch zer nie ma: zapytanie porównałoby skok z ostatnim niezerowym kursem.
+  W bazie tych dwóch zer nie ma: lag() porównałby skok z ostatnim niezerowym kursem (prev_mid jest wtedy puste).
 - Brak ceny złota z 2018-11-12, choć tabela A z tego dnia jest: to brak w API, nie błąd ładowania.
+- Cena złota = round(X * kurs USD z poprzedniej tabeli A, 2), gdzie X to cena w USD za gram zaokrąglona do centa.
+  Reguła odtworzona z danych (3526 z 3526 cen do 2026-12-23; inne przesunięcia kursu ok. 27%, czyli przypadek), a nie oficjalna
+  metodologia NBP. Liczy się poprzednia tabela A, nie poprzedni dzień z ceną złota: cena z 2018-11-13 używa kursu z 2018-11-12.
+  Sprawdzenie w SQL wymaga tolerancji: abs(round(price_usd, 2) * usd_mid - price) <= 0.005 + 1e-9 (błąd zapisu REAL).
 
 ## Baza danych (SQLite)
 - Plik: data/nbp.db, poza gitem. Zawiera prawdziwe dane: nie usuwaj go i nie twórz od nowa bez wyraźnej zgody użytkownika
@@ -57,6 +61,20 @@
 - Widoki nie zawierają danych: schemat.sql odtwarza je przy każdym utworz_baze (DROP VIEW IF EXISTS + CREATE VIEW,
   wszystkie w jednej transakcji – po błędzie zostają stare). Zmiana widoku = zmiana w schemat.sql i ponowne `python -m nbp_mcp.baza`.
   Tabele: wyłącznie CREATE TABLE IF NOT EXISTS; schemat.sql nigdy ich nie usuwa.
+- v_mid_rate.prev_effective_date, prev_mid: data i kurs z poprzedniej tabeli tego samego typu, a nie z poprzedniego
+  notowania waluty. Puste prev_mid = waluty nie było w poprzedniej tabeli (pierwsze notowanie, luka, przejście między A i B).
+  Od lag() po (typ tabeli, waluta) różni się w całej historii tylko w 5 wierszach tabeli B, zawsze przez lukę: BYR 2002-09-10,
+  ZWD 2006-10-31, ZWR 2009-02-25, ZWL 2020-01-08, RUB 2022-03-09.
+- prev_* w v_mid_rate to podzapytania, a nie LEFT JOIN, więc są liczone tylko na żądanie. Kursy walut A względem USD i EUR
+  (widok złączony z samym sobą) trwają 0,14 zamiast 0,50 s, a 8 naraz 0,37 s zamiast przerwania po 3 s.
+  Koszt: sortowanie całego widoku ze wszystkimi kolumnami i bez LIMIT trwa 0,37 s, ale 8 naraz przekracza limit.
+- CROSS JOIN w v_mid_rate ustala w SQLite kolejność złączeń: najpierw nagłówki tabel, potem kursy. Bez niego kursy
+  walut A na każdy dzień kalendarza (złączenie z dim_date) przekraczają limit 3 s; z nim trwają 0,03 s.
+- v_gold_price: usd_mid to kurs z poprzedniej tabeli A, price_usd = price / usd_mid celowo bez zaokrąglenia (rozkład zmiany
+  ceny na złoto w USD i USD/PLN sumuje się wtedy dokładnie). Kolumny USD są puste, gdy w bazie nie ma tabeli A z dnia ceny:
+  inaczej złoto załadowane dalej niż tabela A dostałoby po cichu starszy kurs. Widok czyta wprost z tabel,
+  nie przez v_mid_rate, bo tak jest szybciej.
+- W widokach są fakty i definicje. Okres, waluta, rodzaj stopy zwrotu, próg i wnioski należą do badacza – poza kodem.
 - Tabele STRICT, daty jako TEXT 'YYYY-MM-DD', PRAGMA foreign_keys = ON przy każdym połączeniu.
 - Ładowanie idempotentne: klucze naturalne UNIQUE + INSERT … ON CONFLICT (<klucz naturalny>) DO NOTHING – zawsze z jawnym celem konfliktu.
   Pominięte ma być tylko ponowne wstawienie tego samego klucza naturalnego; naruszenie każdego innego ograniczenia
@@ -114,12 +132,13 @@
 - Zmiana widoku v_ albo limitu wymaga zmiany opisu narzędzia w server.py (pilnuje tego test).
 
 ## Stan etapów
-- Etapy 0, 1, 2 i 3 zakończone. Pełna historia w data/nbp.db: A, B, C od 2002-01-02, złoto od 2013-01-02.
+- Etapy 0, 1, 2, 3 i 4 zakończone. Pełna historia w data/nbp.db: A, B, C od 2002-01-02, złoto od 2013-01-02.
 - Sprawdzone na całej historii do 2026-12-25:
   - hipoteza UNIQUE (table_type, effective_date) potwierdzona,
   - ponowne ładowanie tabeli A i części B nie wstawiło żadnego wiersza,
   - numeracja tabel A, B i C jest ciągła w każdym roku (liczba tabel = najwyższy numer).
-- Etap 3: narzędzie query_sql i widok v_gold_price. Następny: etap 4 – widoki analityczne.
+- Etap 3: narzędzie query_sql i widok v_gold_price.
+- Etap 4: kurs z poprzedniej tabeli w v_mid_rate i cena złota w USD w v_gold_price. Następny krok: README.
 
 ## Testy
 - pytest (uv run pytest). Każda zmiana z testami.

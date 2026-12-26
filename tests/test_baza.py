@@ -297,11 +297,12 @@ def zawartosc(db):
 def test_kolumny_widokow(db):
     assert kolumny(db, "v_mid_rate") == [
         "effective_date", "table_type", "table_no", "currency_code", "currency_name", "mid",
+        "prev_effective_date", "prev_mid",
     ]
     assert kolumny(db, "v_bid_ask_rate") == [
         "effective_date", "trading_date", "table_no", "currency_code", "currency_name", "bid", "ask", "spread",
     ]
-    assert kolumny(db, "v_gold_price") == ["effective_date", "price"]
+    assert kolumny(db, "v_gold_price") == ["effective_date", "price", "usd_effective_date", "usd_mid", "price_usd"]
 
 
 def test_utworz_baze_odswieza_stary_widok_i_zostawia_dane(sciezka, stara_baza):
@@ -311,7 +312,7 @@ def test_utworz_baze_odswieza_stary_widok_i_zostawia_dane(sciezka, stara_baza):
     assert stara_baza.execute("SELECT effective_date, currency_code, mid FROM v_mid_rate").fetchall() == [
         ("2026-12-15", "USD", 3.9876),
     ]
-    assert stara_baza.execute("SELECT * FROM v_gold_price").fetchall() == [("2026-12-15", 512.34)]
+    assert stara_baza.execute("SELECT effective_date, price FROM v_gold_price").fetchall() == [("2026-12-15", 512.34)]
     assert obiekty(stara_baza, "view") == WIDOKI
     assert zawartosc(stara_baza) == przed
 
@@ -332,7 +333,7 @@ def test_widok_v_mid_rate(dane):
     with dane:
         dane.execute("INSERT INTO fact_mid_rate VALUES (1, 'USD', 3.9876)")
     assert dane.execute("SELECT * FROM v_mid_rate").fetchall() == [
-        ("2026-12-15", "A", "242/A/NBP/2026", "USD", "dolar amerykański", 3.9876),
+        ("2026-12-15", "A", "242/A/NBP/2026", "USD", "dolar amerykański", 3.9876, None, None),
     ]
 
 
@@ -349,4 +350,5 @@ def test_widok_v_bid_ask_rate(dane):
 def test_widok_v_gold_price(dane):
     with dane:
         dane.execute("INSERT INTO fact_gold_price VALUES ('2026-12-15', 512.34, 1)")
-    assert dane.execute("SELECT * FROM v_gold_price").fetchall() == [("2026-12-15", 512.34)]
+    # Bez kursu z poprzedniej tabeli A (tu nie ma żadnej) kolumny USD są puste.
+    assert dane.execute("SELECT * FROM v_gold_price").fetchall() == [("2026-12-15", 512.34, None, None, None)]

@@ -85,13 +85,27 @@ CREATE TABLE IF NOT EXISTS fact_gold_price (
 -- Jedna transakcja: po błędzie zostają stare (wycofuje ją zamknięcie połączenia).
 BEGIN IMMEDIATE;
 
+-- prev_effective_date i prev_mid: data i kurs z poprzedniej tabeli tego samego typu, a nie z poprzedniego
+-- notowania waluty. Waluty nie było w poprzedniej tabeli = prev_mid puste (bez porównań przez luki,
+-- np. RUB w tabeli B: 2002-12-24 i 2022-03-09).
+-- Podzapytania zamiast LEFT JOIN: prev_* są liczone tylko wtedy, gdy zapytanie ich używa. Złączenia widoku z samym sobą
+-- nie szukają więc poprzedniej tabeli (kursy walut A względem USD i EUR: 0,14 zamiast 0,50 s).
+-- CROSS JOIN ustala kolejność złączeń: najpierw nagłówki tabel, potem kursy. Bez niego zapytanie o kursy
+-- na każdy dzień kalendarza przekracza limit 3 s query_sql (z nim 0,03 s).
 DROP VIEW IF EXISTS v_mid_rate;
 CREATE VIEW v_mid_rate AS
 SELECT t.effective_date, t.table_type, t.table_no,
-       r.currency_code, c.name AS currency_name, r.mid
-FROM fact_mid_rate r
-JOIN dim_nbp_table t ON t.id = r.table_id
-JOIN dim_currency  c ON c.code = r.currency_code;
+       r.currency_code, c.name AS currency_name, r.mid,
+       (SELECT max(x.effective_date) FROM dim_nbp_table x
+        WHERE x.table_type = t.table_type AND x.effective_date < t.effective_date) AS prev_effective_date,
+       (SELECT p.mid FROM fact_mid_rate p
+        WHERE p.currency_code = r.currency_code
+          AND p.table_id = (SELECT x.id FROM dim_nbp_table x
+                            WHERE x.table_type = t.table_type AND x.effective_date < t.effective_date
+                            ORDER BY x.effective_date DESC LIMIT 1)) AS prev_mid
+FROM dim_nbp_table t
+CROSS JOIN fact_mid_rate r ON r.table_id = t.id
+JOIN dim_currency c ON c.code = r.currency_code;
 
 DROP VIEW IF EXISTS v_bid_ask_rate;
 CREATE VIEW v_bid_ask_rate AS
@@ -103,9 +117,21 @@ JOIN dim_nbp_table t ON t.id = r.table_id
 JOIN dim_currency  c ON c.code = r.currency_code;
 
 -- Data pod tą samą nazwą co w pozostałych widokach (w tabeli: date).
+-- usd_mid: kurs USD z poprzedniej tabeli A, bo z niego NBP wylicza cenę (odtworzone z danych, nie z opisu metody).
+-- Wprost z tabel, nie przez v_mid_rate: tak jest szybciej.
+-- Nie ma tabeli A z dnia ceny (np. złoto załadowane dalej niż kursy) = kolumny USD puste, a nie starszy kurs.
+-- price_usd (USD za 1 g) celowo bez zaokrąglenia: price_usd * usd_mid = price.
 DROP VIEW IF EXISTS v_gold_price;
 CREATE VIEW v_gold_price AS
-SELECT date AS effective_date, price
-FROM fact_gold_price;
+SELECT g.date AS effective_date, g.price,
+       pt.effective_date AS usd_effective_date, p.mid AS usd_mid,
+       g.price / p.mid AS price_usd
+FROM fact_gold_price g
+LEFT JOIN dim_nbp_table t ON t.table_type = 'A' AND t.effective_date = g.date
+LEFT JOIN dim_nbp_table pt
+       ON pt.table_type = 'A'
+      AND pt.effective_date = (SELECT max(x.effective_date) FROM dim_nbp_table x
+                               WHERE x.table_type = 'A' AND x.effective_date < t.effective_date)
+LEFT JOIN fact_mid_rate p ON p.table_id = pt.id AND p.currency_code = 'USD';
 
 COMMIT;

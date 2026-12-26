@@ -137,12 +137,17 @@ def query_sql(sql: str) -> str:
     ostatniego ładowania, podanego w każdej odpowiedzi.
 
     Widoki:
-    - v_mid_rate(effective_date, table_type, table_no, currency_code, currency_name, mid)
+    - v_mid_rate(effective_date, table_type, table_no, currency_code, currency_name, mid, prev_effective_date, prev_mid)
       Kursy średnie z tabel A i B, od 2002-01-02. mid = PLN za 1 jednostkę waluty.
+      prev_effective_date, prev_mid = data i kurs z poprzedniej tabeli tego samego typu.
+      Puste prev_mid = waluty nie było w poprzedniej tabeli (pierwsze notowanie, luka albo przejście między A i B).
     - v_bid_ask_rate(effective_date, trading_date, table_no, currency_code, currency_name, bid, ask, spread)
       Tabela C, od 2002-01-02. bid = kupno, ask = sprzedaż, spread = ask - bid.
-    - v_gold_price(effective_date, price)
-      Cena 1 g złota próby 1000 w PLN, od 2013-01-02.
+    - v_gold_price(effective_date, price, usd_effective_date, usd_mid, price_usd)
+      price = cena 1 g złota próby 1000 w PLN, od 2013-01-02. price_usd = price / usd_mid, USD za 1 g, bez zaokrąglenia.
+      usd_mid = kurs USD z poprzedniej tabeli A (z dnia usd_effective_date): tego kursu używa cena NBP.
+      Reguła odtworzona z danych, 3526 z 3526 cen do 2026-12-23; to nie jest oficjalna metodologia NBP.
+      Puste kolumny USD = w bazie nie ma tabeli A z dnia ceny.
 
     Pomocniczo: dim_currency.successor_code (waluta, która zastąpiła daną, tylko przejścia na euro)
     i dim_date (kalendarz do 2035 r., więc jego ostatnia data nie jest datą danych).
@@ -154,10 +159,18 @@ def query_sql(sql: str) -> str:
       Waluta mogła przejść między tabelami (RON: B do 2007-03-28, potem A).
     - W tabeli C effective_date to publikacja, a trading_date dzień notowania, zwykle poprzedni
       dzień roboczy. Pytanie o kurs z danego dnia dotyczy zwykle trading_date.
-    - Brak kursów w weekendy i święta. Kurs na dzień D = ostatni z effective_date <= D.
+    - Zmiany kursu licz z mid i prev_mid, nie przez lag(): lag() porównuje przez luki
+      (np. RUB w tabeli B: 2002-12-24 i 2022-03-09).
+    - Złoto w USD licz z usd_mid. Z kursem z tego samego dnia wynik jest błędny, a tego nie widać:
+      rozkład zmiany ceny na złoto w USD i USD/PLN sumuje się dla każdego kursu.
+    - Brak kursów w weekendy i święta. Kurs na dzień D weź z ostatniej tabeli danego typu:
+      SELECT currency_code, effective_date, mid FROM v_mid_rate WHERE table_type = 'A' AND effective_date =
+      (SELECT max(effective_date) FROM dim_nbp_table WHERE table_type = 'A' AND effective_date <= '2026-04-05')
     - Denominacje i zmiany zapisu dają skoki pod tym samym kodem, głównie w tabeli B
-      (np. ZWR 2009-02-25, VES 2021-10-13, IQD 2004-03-02). Nie licz przez nie zmian procentowych.
-      ZWR nie ma notowań z 2009-02-11 i 2009-02-18: NBP podał wtedy kurs 0.
+      (np. VES 2021-10-13, IQD 2004-03-02). Nie licz przez nie zmian procentowych. Skoki ponad dwukrotne:
+      SELECT effective_date, currency_code, prev_mid, mid FROM v_mid_rate WHERE table_type = 'B'
+      AND (mid > 2 * prev_mid OR prev_mid > 2 * mid) ORDER BY effective_date
+      ZWR nie ma notowań z 2009-02-11 i 2009-02-18 (NBP podał kurs 0), a od 2009-02-25 ma kurs w innej skali.
     - currency_name to najnowsza znana nazwa; grupuj po currency_code.
 
     Zasady: jedno zapytanie SELECT (także WITH); PRAGMA, ATTACH i zapis są odrzucane.
@@ -167,6 +180,7 @@ def query_sql(sql: str) -> str:
     Ostatni kurs każdej waluty bez powolnego podzapytania dla każdego wiersza:
     SELECT currency_code, max(effective_date), mid FROM v_mid_rate WHERE table_type = 'A' GROUP BY currency_code
     Limity: 3 s, 500 wierszy, 20 000 znaków. Agreguj w SQL i używaj ORDER BY.
+    Przy sortowaniu całego v_mid_rate używaj LIMIT albo filtra.
 
     Args:
         sql: jedno zapytanie, np.
