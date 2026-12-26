@@ -1,10 +1,12 @@
 # nbp-mcp
 
-*nbp-mcp lets Claude answer questions about official Polish exchange rates and gold prices published by the National Bank of Poland (NBP). It loads the history into a local SQLite database and gives Claude read-only SQL access to it, along with two tools that query the NBP API directly. This is an independent project, not affiliated with NBP; the documentation below is in Polish.*
+*nbp-mcp is an **unofficial** tool that lets Claude answer questions about Polish exchange rates and gold prices published by NBP (the National Bank of Poland). It loads the history into a local SQLite database and gives Claude read-only SQL access to it, along with two tools that query the NBP API directly. The project is independent, not affiliated with NBP and not endorsed by NBP. The documentation below is in Polish.*
 
 ## Co to jest i dla kogo
 
-nbp-mcp łączy Claude z kursami walut i cenami złota Narodowego Banku Polskiego (NBP). Pytasz zwykłym językiem, a Claude pobiera dane z NBP albo liczy na ich lokalnej kopii. Projekt jest dla osób, które analizują kursy lub ceny złota i chcą widzieć, z jakich danych i z jakiego dnia pochodzi wynik.
+nbp-mcp to **nieoficjalne** narzędzie, które łączy Claude z kursami walut i cenami złota publikowanymi przez NBP (Narodowy Bank Polski). Projekt jest niezależny, niezwiązany z NBP i przez NBP niepopierany.
+
+Pytasz zwykłym językiem, a Claude pobiera dane z NBP albo liczy na ich lokalnej kopii. Projekt jest dla osób, które analizują kursy lub ceny złota i chcą widzieć, z jakich danych i z jakiego dnia pochodzi wynik.
 
 ## Przykład
 
@@ -257,7 +259,7 @@ LIMIT 10
 - **Ponowne ładowanie niczego nie dubluje.** Istniejące wiersze są pomijane, więc po przerwaniu wystarczy powtórzyć to samo polecenie.
 - **Puste zamiast zgadywania.** Gdy waluty nie było w poprzedniej tabeli, poprzedni kurs jest pusty. Porównanie ze starszym kursem wyglądałoby na zwykłą zmianę między tabelami.
 - **Nietypowe dane są widoczne.** Inna wartość niż w bazie daje ostrzeżenie i niczego nie nadpisuje, a sprzeczne kursy w jednej tabeli zatrzymują ładowanie.
-- **Dwie warstwy ochrony `query_sql`.** Baza jest otwierana tylko do odczytu, a osobna kontrola przepuszcza tylko zapytania `SELECT` i funkcje z listy. Sam tryb odczytu nie wystarcza, bo niektóre polecenia SQLite tworzą nowe pliki na dysku.
+- **Dwie warstwy ochrony `query_sql`.** Baza jest otwierana tylko do odczytu, a osobna kontrola przepuszcza tylko operacje odczytu. Razem blokują zapis i tworzenie trwałych plików. Sam tryb odczytu nie wystarcza, bo niektóre polecenia SQLite tworzą nowe pliki na dysku. Zwykłe funkcje muszą być na liście dozwolonych. Kilka wbudowanych funkcji tabelarycznych SQLite (np. `json_each`) działa mimo braku na liście, ale tylko czyta.
 - **Dane zapisuje tylko loader.** Serwer, z którego korzysta Claude, nigdy nie zmienia bazy, a każda odpowiedź `query_sql` z danymi podaje, jaki okres one obejmują, i ostrzega o wykrytych lukach w środku.
 - **Cena złota w dolarach według reguły odtworzonej z danych.** Cena NBP odpowiada cenie w dolarach za gram, zaokrąglonej do centa i pomnożonej przez kurs dolara z poprzedniej tabeli A (wynik zaokrąglony do grosza). Reguła pasuje do wszystkich 3526 cen od 2013-01-02 do 2026-12-23, ale nie jest oficjalną metodologią NBP.
 
@@ -279,7 +281,20 @@ Testy nie łączą się z API NBP i nie używają `data/nbp.db`.
 
 ## Źródło danych
 
-Dane pochodzą z [API Narodowego Banku Polskiego](https://api.nbp.pl/). Projekt jest niezależny i niezwiązany z NBP.
+Źródło: nbp.pl ([API NBP](https://api.nbp.pl/)). Aktualizacja danych na dzień 23.12.2026.
+
+Ta data dotyczy przykładów w tym pliku; dane do nich pobrano 25.12.2026. Zakres danych w Twojej bazie podaje każda odpowiedź `query_sql` z danymi.
+
+**Co projekt przetwarza.** Kursy i ceny złota są takie, jak podaje NBP. Od projektu pochodzą:
+
+- średnie, zmiany i inne obliczenia,
+- ceny złota w dolarach,
+- scalanie powtórzeń: waluta wpisana kilka razy w jednej tabeli NBP (np. euro na początku 2002 r.) jest pokazywana raz,
+- pominięcie w bazie kursów średnich równych 0.
+
+**Jeśli publikujesz wyniki**, sam podaj źródło, datę danych i informację o przetworzeniu oraz sprawdź aktualne zasady NBP: [regulamin serwisu nbp.pl](https://static.nbp.pl/dokumenty/regulaminy/regulamin_nbppl.pdf).
+
+Licencja MIT dotyczy kodu, a nie danych NBP. NBP nie odpowiada za działanie tego projektu ani za jego wyniki.
 
 ## Jak powstał
 

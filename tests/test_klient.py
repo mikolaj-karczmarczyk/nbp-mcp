@@ -203,6 +203,7 @@ def test_pobierz_blad_sieci_to_blad_przejsciowy(wyjatek):
 # ---------- powtórzony kod waluty w jednej tabeli ----------
 
 
+# Domyślny kurs XOF. Źródło: nbp.pl, tabela B z 02.01.2002; pozostałe wartości są zmyślone.
 def _notowanie(kod="XOF", nazwa="frank CFA", no="1/B/NBP/2002", mid="0.005411", bid=None, ask=None) -> dict:
     return {"no": no, "effectiveDate": "2002-01-02", "tradingDate": None, "code": kod, "currency": nazwa,
             "mid": mid and Decimal(mid), "bid": bid and Decimal(bid), "ask": ask and Decimal(ask)}

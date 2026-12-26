@@ -1,12 +1,22 @@
 # Zasady pracy w tym projekcie
 
-- Nigdy nie wykonuj git push ani żadnej publikacji do zdalnych repozytoriów. Wszystko zostaje lokalnie. Commity robi użytkownik.
+- Repozytorium jest na GitHubie, ale git push i każdą publikację wykonuje wyłącznie autor, nigdy Claude. Commity też robi autor.
 - Tryb pracy: najpierw plan, potem diff do akceptacji, potem testy. Nie commituj.
 - Refaktoryzacja i nowe funkcje to osobne zmiany.
 
 ## Zakres
 - Projekt obejmuje wyłącznie Web API NBP (api.nbp.pl): kursy walut (tabele A, B, C) i ceny złota.
 - Inne źródła danych (np. stopy procentowe, RCN) nie należą do tego projektu.
+
+## Zasady NBP
+- Podstawa: regulamin serwisu nbp.pl (https://static.nbp.pl/dokumenty/regulaminy/regulamin_nbppl.pdf), stosowany ostrożnościowo
+  także do API. Nie wiadomo, czy je obejmuje, więc nie pisz, że projekt jest „zgodny z regulaminem” ani że NBP wyraził zgodę.
+- Źródło „nbp.pl”, data danych i informacja o przetworzeniu: README, sekcja „Źródło danych”. Nowe przykłady w README = nowa
+  data danych i data pobrania w tej sekcji. Próbki prawdziwych danych w tests/ mają komentarz „Źródło: nbp.pl” z datą.
+- Opisy projektu (README po polsku i angielsku, description w pyproject.toml): „nieoficjalny / unofficial”. Bez logo NBP
+  i bez sugestii poparcia. Pełna nazwa banku tylko tam, gdzie wyjaśnia skrót lub źródło.
+- Nie przeciążaj serwisu: narzędzia MCP wysyłają najwyżej 4 zapytania naraz w jednym wywołaniu (klient.KlientNarzedzi,
+  MAKS_ZAPYTAN_NARAZ), loader jedno po drugim z pauzą. Nowe zapytania narzędzi tylko przez KlientNarzedzi.
 
 ## Architektura
 - server.py (katalog główny): punkt wejścia serwera MCP (stdio), tylko definicje narzędzi, ich opisy i obsługa błędów. Nie przenoś bez uzgodnienia.
@@ -141,8 +151,11 @@
 - 404 dla fragmentu do 14 dni = brak publikacji, 0 wierszy (dawniej tabela B wychodziła co około dwa tygodnie); dłuższy = błąd.
 
 ## query_sql
-- Zapis blokują dwie niezależne warstwy, obie muszą zostać: połączenie mode=ro i strażnik (authorizer: tylko SELECT, odczyt,
-  rekurencja i funkcje z listy DOZWOLONE_FUNKCJE). Samo mode=ro przepuszcza ATTACH i VACUUM INTO, które tworzą pliki na dysku.
+- Zapis blokują dwie niezależne warstwy, obie muszą zostać: połączenie mode=ro i strażnik (authorizer: tylko operacje odczytu,
+  rekurencja i zwykłe funkcje z listy DOZWOLONE_FUNKCJE). Samo mode=ro przepuszcza ATTACH i VACUUM INTO, które tworzą pliki na dysku.
+  - Blokowane są zapis i tworzenie trwałych plików. Duże sortowanie może na czas zapytania użyć plików tymczasowych SQLite.
+  - Lista nie obejmuje wbudowanych funkcji tabelarycznych: json_each, json_tree i dbstat działają, ale tylko czytają.
+    Przechodzi też EXPLAIN SELECT; EXPLAIN polecenia zapisującego jest odrzucany.
 - Limity (stałe w zapytania.py, wartość wyświetlana w formatowanie.py): 3 s, 500 wierszy, 20 000 znaków tabeli,
   1000 znaków wyświetlanej wartości, 10 000 bajtów wartości w obliczeniach, wzorzec LIKE/GLOB 50,
   100 kolumn, 10 000 znaków SQL, 256 MB pamięci SQLite.
@@ -171,7 +184,7 @@
 - Etap 4: kurs z poprzedniej tabeli w v_mid_rate i cena złota w USD w v_gold_price.
 - README.md i LICENSE (MIT) gotowe. Instrukcja z README sprawdzona w czystym klonie (macOS, 2026-12-26),
   bez ładowania pełnej historii i bez okna Claude Desktop.
-  Następny krok: publikacja (robi ją użytkownik).
+  Następny krok (wykonuje autor): przejrzenie repozytorium na GitHubie i zmiana z prywatnego na publiczne.
 
 ## Testy
 - pytest (uv run pytest). Każda zmiana z testami.

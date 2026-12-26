@@ -138,6 +138,7 @@ def test_pelny_przebieg(laduj, api, db, capsys):
 
 def test_kursy_zapisane_z_pelna_dokladnoscia(laduj, api, db):
     """Prawdziwe kursy z tabeli A: IDR ma 8 miejsc po przecinku, HUF 6."""
+    # Źródło: nbp.pl, tabela A z 23.12.2026 (w teście pod inną datą).
     laduj_dzien(laduj, api, "2025-03-12", ("HUF", "forint", "0.012093"), ("IDR", "rupia", "0.00022547"))
     assert db.execute("SELECT currency_code, mid FROM fact_mid_rate ORDER BY 1").fetchall() == [
         ("HUF", 0.012093), ("IDR", 0.00022547)]
@@ -452,7 +453,7 @@ def test_nastepczyni_tymczasowa_dostaje_nazwe_z_api(laduj, api, db):
 
 
 def test_nastepczyni_bez_nazwy_w_api_tez_ustawiana(laduj, api, db):
-    laduj_dzien(laduj, api, "2002-01-02", ("ATS", None, "0.258"))
+    laduj_dzien(laduj, api, "2002-01-02", ("ATS", None, "0.258"))  # Źródło: nbp.pl, tabela A z 02.01.2002
     assert waluta(db, "ATS") == ("ATS", None, "EUR")
 
 

@@ -11,7 +11,8 @@ from nbp_mcp.baza import polacz, utworz_baze
 README = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
 ZAPYTANIA = re.findall(r"^```sql\n(.*?)^```", README, re.DOTALL | re.MULTILINE)
 
-# Prawdziwe kursy średnie z tabeli A. Próbka jest wycinkiem: między grupami dni brakuje tabel.
+# Źródło: nbp.pl. Aktualizacja danych na dzień 23.12.2026.
+# Prawdziwe kursy średnie z tabeli A i ceny złota. Próbka jest wycinkiem: między grupami dni brakuje tabel.
 KURSY = [
     ("250/A/NBP/2025", "2025-12-30", {"BRL": 0.6451, "EUR": 4.2293, "USD": 3.5936}),
     ("251/A/NBP/2025", "2025-12-31", {"BRL": 0.6575, "EUR": 4.2267, "USD": 3.6016}),

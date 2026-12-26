@@ -1,13 +1,16 @@
 """Testy pobierania notowań dla narzędzi MCP i granicy lista/podsumowanie – bez połączenia z internetem."""
 
 import asyncio
+import json
 from datetime import date, timedelta
 from decimal import Decimal
 
+import httpx2
 import pytest
 from conftest import _wartosc, odpowiedz_api
 
 import server
+from nbp_mcp import klient
 from nbp_mcp.formatowanie import MAKS_WIERSZY, odpowiedz_kursy, odpowiedz_zloto
 from nbp_mcp.klient import BladNBP, BrakDanych
 from nbp_mcp.notowania import pobierz_kursy, pobierz_zloto
@@ -262,3 +265,66 @@ def test_ostatnie_jednej_waluty_do_255(api, tabela, kod):
 
 def test_ostatnie_ceny_zlota_do_255(api):
     assert asyncio.run(server.cena_zlota(ostatnie=255)).startswith("Wynik ma 255 wierszy")
+
+
+# ---------- najwyżej 4 zapytania naraz w jednym wywołaniu ----------
+
+
+@pytest.fixture
+def ruch(monkeypatch):
+    """Fałszywe API na poziomie HTTP: liczy zapytania w toku. Późniejsze zapytania z paczki kończą się wcześniej."""
+    stan = {"w_toku": 0, "najwiecej": 0, "wszystkie": 0}
+
+    async def get(_client, url, **_):
+        stan["wszystkie"] += 1
+        stan["w_toku"] += 1
+        stan["najwiecej"] = max(stan["najwiecej"], stan["w_toku"])
+        try:
+            await asyncio.sleep(0.001 * (4 - stan["wszystkie"] % 4))
+        finally:
+            stan["w_toku"] -= 1
+        sciezka = url.removeprefix(f"{klient.NBP_API}/").removesuffix("/?format=json")
+        try:
+            return httpx2.Response(200, text=json.dumps(odpowiedz_api(sciezka), default=float))
+        except BrakDanych:
+            return httpx2.Response(404)
+
+    monkeypatch.setattr(httpx2.AsyncClient, "get", get)
+    return stan
+
+
+WIELE_KODOW = ["USD", "EUR", "CHF", "GBP", "JPY"]
+
+
+@pytest.mark.parametrize(
+    ("narzedzie", "argumenty", "zapytan"),
+    [
+        # tabela C, cała historia
+        (server.kursy_walut, {"tabela": "C", "kody": ["EUR", "USD"], "data_od": "2002-01-02", "data_do": "2026-12-15"}, 98),
+        # wiele walut, a każda podzielona na części: limit jest wspólny
+        (server.kursy_walut, {"kody": WIELE_KODOW[:3], "data_od": "2005-01-01", "data_do": "2024-12-31"}, 60),
+        # wiele walut spoza tabeli: po jednym zapytaniu o ostatnie notowanie
+        (server.kursy_walut, {"kody": ["USD", "RUB", *(f"XX{z}" for z in "ABCDEFGHIJ")]}, 12),
+        (server.cena_zlota, {"data_od": "2013-01-02", "data_do": "2026-12-15"}, 14),
+    ],
+)
+def test_najwyzej_4_zapytania_naraz(ruch, monkeypatch, narzedzie, argumenty, zapytan):
+    wynik = asyncio.run(narzedzie(**argumenty))
+    assert (ruch["najwiecej"], ruch["wszystkie"]) == (4, zapytan)
+
+    # Kolejność i treść takie same jak bez limitu.
+    monkeypatch.setattr(klient, "MAKS_ZAPYTAN_NARAZ", 1000)
+    assert asyncio.run(narzedzie(**argumenty)) == wynik
+    assert ruch["najwiecej"] > 4
+
+
+def test_limit_zwalnia_miejsce_po_bledzie():
+    """Nieudane zapytania oddają miejsce – inaczej piąte czekałoby bez końca."""
+
+    async def scenariusz():
+        transport = httpx2.MockTransport(lambda _: httpx2.Response(500))
+        async with klient.KlientNarzedzi(transport=transport) as c:
+            zadania = (klient.pobierz(c, "cenyzlota") for _ in range(10))
+            return await asyncio.wait_for(asyncio.gather(*zadania, return_exceptions=True), timeout=5)
+
+    assert [type(w) for w in asyncio.run(scenariusz())] == [klient.BladPrzejsciowy] * 10

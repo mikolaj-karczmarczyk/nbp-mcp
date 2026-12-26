@@ -8,7 +8,8 @@ import pytest
 import server
 from nbp_mcp.baza import polacz, utworz_baze
 
-# Prawdziwe kursy z API NBP. Próbka jest wycinkiem: między tabelami z różnych lat jest przerwa,
+# Źródło: nbp.pl. Aktualizacja danych na dzień 23.12.2026.
+# Prawdziwe kursy i ceny złota z API NBP. Próbka jest wycinkiem: między tabelami z różnych lat jest przerwa,
 # więc „poprzednia tabela” zgadza się z prawdziwą tylko w obrębie jednej grupy dni.
 KURSY = [
     ("B", "27/B/NBP/2002", "2002-12-24", {"RUB": 0.1218, "USD": 3.8736}),

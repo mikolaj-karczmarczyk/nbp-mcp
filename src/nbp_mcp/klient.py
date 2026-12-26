@@ -20,6 +20,7 @@ LIMIT_DNI_RATES = 367
 LIMIT_DNI_ZLOTO = 367
 LIMIT_OSTATNIE = 255
 LIMIT_OSTATNIE_TABLES = 67
+MAKS_ZAPYTAN_NARAZ = 4  # w jednym wywołaniu narzędzia MCP, żeby nie przeciążać serwisu NBP
 
 
 class BladNBP(Exception):
@@ -35,6 +36,23 @@ class BrakDanych(Exception):
 
 
 # ---------- komunikacja z API ----------
+
+
+class KlientNarzedzi(httpx2.AsyncClient):
+    """Klient HTTP jednego wywołania narzędzia MCP: najwyżej MAKS_ZAPYTAN_NARAZ zapytań jednocześnie.
+
+    Limit jest w kliencie, więc obejmuje łącznie wszystkie części zakresu dat i wszystkie waluty. Nie zastępuje
+    go limit połączeń httpx2: tam czekanie na wolne połączenie wlicza się do limitu czasu zapytania.
+    Loader wysyła zapytania pojedynczo i używa zwykłego klienta.
+    """
+
+    def __init__(self, **opcje):
+        super().__init__(**opcje)
+        self._miejsca = asyncio.Semaphore(MAKS_ZAPYTAN_NARAZ)
+
+    async def get(self, *args, **opcje):
+        async with self._miejsca:
+            return await super().get(*args, **opcje)
 
 
 async def pobierz(client: httpx2.AsyncClient, sciezka: str):

@@ -9,8 +9,12 @@ wheels/
 # Virtual environments
 .venv
 
-# SQLite
-data/*.db
-data/*.db-journal
-data/*.db-wal
-data/*.db-shm
+# SQLite: baza, jej kopie (np. nbp.db.bak) i pliki pomocnicze (-journal, -wal, -shm)
+data/*.db*
+data/*.sqlite*
+
+# Ustawienia lokalne i sekrety
+.env
+
+# macOS
+.DS_Store

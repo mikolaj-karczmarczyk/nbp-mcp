@@ -181,10 +181,11 @@ def query_sql(sql: str) -> str:
     - Rok z substr(effective_date, 1, 4) to tekst: porównuj z '2025', nie z 2025. Porównanie >= z liczbą
       zwraca po cichu wszystkie wiersze, a = z liczbą żadnego.
 
-    Zasady: jedno zapytanie SELECT (także WITH); PRAGMA, ATTACH i zapis są odrzucane.
+    Zasady: jedno zapytanie SELECT (także WITH). Zapis i tworzenie trwałych plików są blokowane, PRAGMA i ATTACH odrzucane.
     Daty to tekst 'RRRR-MM-DD'. Teksty w apostrofach, nie w cudzysłowach.
-    Funkcje: agregaty, okna, matematyczne, daty i podstawowe tekstowe. Nie ma median, percentile, trim ani json;
-    medianę policz przez row_number().
+    Funkcje zwykłe są z listy: agregaty, okna, matematyczne, daty i podstawowe tekstowe. Nie ma median, percentile, trim
+    ani json(); medianę policz przez row_number(). Kilka wbudowanych funkcji tabelarycznych SQLite (np. json_each)
+    też działa, ale tylko czyta.
     Ostatni kurs każdej waluty bez powolnego podzapytania dla każdego wiersza:
     SELECT currency_code, max(effective_date), mid FROM v_mid_rate WHERE table_type = 'A' GROUP BY currency_code
     Limity: 3 s, 500 wierszy, 20 000 znaków. Agreguj w SQL i używaj ORDER BY.

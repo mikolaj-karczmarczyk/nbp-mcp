@@ -3,8 +3,6 @@
 import asyncio
 from datetime import date
 
-import httpx2
-
 from nbp_mcp import klient
 from nbp_mcp.formatowanie import (
     inne_tabele,
@@ -39,7 +37,7 @@ async def pobierz_kursy(
             f"(limit API NBP), podano: {ostatnie}. Podaj zamiast tego zakres dat: data_od i data_do."
         )
     ostrzezenia: list[str] = []
-    async with httpx2.AsyncClient() as client:
+    async with klient.KlientNarzedzi() as client:
         if lista_kodow is not None and od is None and ostatnie is None:
             wiersze, uwagi = await _biezace(client, tabela, lista_kodow)
         elif rates and ostatnie is not None:
@@ -169,7 +167,7 @@ async def _przez_tables(
 
 async def pobierz_zloto(od: date | None, do: date | None, ostatnie: int | None) -> list[dict]:
     """Ceny złota według daty; klucze effectiveDate (jak w kursach) i cena."""
-    async with httpx2.AsyncClient() as client:
+    async with klient.KlientNarzedzi() as client:
         odpowiedzi = await klient.pobierz_wiele(client, "cenyzlota", od, do, ostatnie, LIMIT_DNI_ZLOTO)
     wiersze = [{"effectiveDate": w["data"], "cena": w["cena"]} for odpowiedz in odpowiedzi for w in odpowiedz]
     wiersze.sort(key=lambda w: w["effectiveDate"])

@@ -1,7 +1,7 @@
 [project]
 name = "nbp-mcp"
 version = "0.1.0"
-description = "MCP server that lets Claude answer questions about official exchange rates and gold prices published by the National Bank of Poland (NBP)."
+description = "Unofficial MCP server that lets Claude answer questions about exchange rates and gold prices published by NBP (the National Bank of Poland)."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

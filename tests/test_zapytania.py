@@ -155,6 +155,16 @@ def test_jedno_polecenie_na_wywolanie(sciezka, sql):
     assert sciezka.read_bytes() == przed
 
 
+def test_funkcja_tabelaryczna_spoza_listy_tylko_czyta(sciezka, narzedzie):
+    """Strażnik nie widzi funkcji tabelarycznych jako funkcji; zwykła json() jest zablokowana."""
+    przed = sciezka.read_bytes()
+    assert tabela(server.query_sql("SELECT sum(value) AS x FROM json_each('[1,2,3]')")) == ["x", "6"]
+    assert server.query_sql("SELECT json('[1]')").startswith("Funkcja json jest niedostępna")
+    assert sciezka.read_bytes() == przed
+    assert [p.name for p in sciezka.parent.iterdir()] == ["nbp.db"]
+    assert "json_each" in narzedzie.description
+
+
 @pytest.mark.parametrize("sql", ZAPIS)
 def test_mode_ro_wystarcza_bez_straznika(sciezka, monkeypatch, sql):
     monkeypatch.setattr(zapytania, "_straznik", lambda *_: sqlite3.SQLITE_OK)
