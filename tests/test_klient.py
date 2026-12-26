@@ -34,6 +34,7 @@ def dni(od: date, do: date) -> int:
 
 def test_limity_zgodne_z_nbp():
     assert (LIMIT_DNI_RATES, LIMIT_DNI_TABLES, LIMIT_DNI_ZLOTO) == (367, 93, 367)
+    assert (klient.LIMIT_OSTATNIE, klient.LIMIT_OSTATNIE_TABLES) == (255, 67)
 
 
 @pytest.mark.parametrize(
@@ -168,6 +169,14 @@ def test_pobierz_400_to_blad_z_opisem():
     uruchom, _ = _pobierz_z_odpowiedzia(400, "400 BadRequest - Przekroczony limit 93 dni")
     with pytest.raises(BladNBP, match="Przekroczony limit 93 dni"):
         asyncio.run(uruchom())
+
+
+@pytest.mark.parametrize("tresc", ["<html><body>Przerwa techniczna</body></html>", "", '[{"table": "A", "ra'])
+def test_pobierz_200_bez_poprawnego_json(tresc):
+    uruchom, _ = _pobierz_z_odpowiedzia(200, tresc)
+    with pytest.raises(BladNBP, match="nie jest poprawnym JSON") as e:
+        asyncio.run(uruchom())
+    assert not isinstance(e.value, BladPrzejsciowy)
 
 
 @pytest.mark.parametrize(("status", "przejsciowy"), [(500, True), (503, True), (400, False), (403, False), (429, False)])

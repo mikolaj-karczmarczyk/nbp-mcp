@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 import server
-from nbp_mcp import formatowanie, zapytania
+from nbp_mcp import formatowanie, klient, zapytania
 from nbp_mcp.baza import polacz, utworz_baze
 
 NIESKONCZONE = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT max(i) FROM n"
@@ -46,7 +46,7 @@ def sciezka(tmp_path, monkeypatch):
 
 def tabela(odpowiedz: str) -> list[str]:
     """Nagłówek i wiersze wyniku; błąd zamiast wyniku nie ma tej części."""
-    assert odpowiedz.startswith("Dane w bazie do:"), odpowiedz
+    assert odpowiedz.startswith("Dane w bazie:"), odpowiedz
     return odpowiedz.split("\n\n", 1)[1].split("\n")
 
 
@@ -83,7 +83,8 @@ def test_odczyt(sciezka, sql, oczekiwane):
 
 def test_pelna_odpowiedz(sciezka):
     assert server.query_sql("SELECT currency_code, mid FROM v_mid_rate WHERE effective_date = '2026-12-15'") == (
-        "Dane w bazie do: A 2026-12-15, B brak danych, C 2026-12-15 (notowania do 2026-12-14), złoto 2026-12-14.\n"
+        "Dane w bazie: A 2026-12-14 – 2026-12-15, B brak danych, C 2026-12-15 – 2026-12-15 "
+        "(notowania 2026-12-14 – 2026-12-14), złoto 2026-12-14 – 2026-12-14.\n"
         "Wierszy: 2\n"
         "\n"
         "currency_code | mid\n"
@@ -199,7 +200,7 @@ def test_kosztowne_funkcje_w_jednym_wierszu(sciezka, monkeypatch, wzorzec, wyraz
     ile = (zapytania.LIMIT_ZNAKOW_SQL - len(poczatek) - 20) // (len(wyrazenie) + 1)
     start = time.monotonic()
     odpowiedz = server.query_sql(poczatek + "+".join([wyrazenie] * ile) + " AS s FROM a, b")
-    assert odpowiedz.startswith(("Dane w bazie do:", "Zapytanie przerwane"))
+    assert odpowiedz.startswith(("Dane w bazie:", "Zapytanie przerwane"))
     assert time.monotonic() - start < 5
 
 
@@ -292,7 +293,7 @@ def test_limit_wartosci_w_obliczeniach(sciezka, sql):
 
 
 def test_limit_dlugosci_sql(sciezka):
-    assert server.query_sql("SELECT 1 --".ljust(10_000, "x")).startswith("Dane w bazie do:")
+    assert server.query_sql("SELECT 1 --".ljust(10_000, "x")).startswith("Dane w bazie:")
     assert "limit to 10000" in server.query_sql("SELECT 1 --".ljust(10_001, "x"))
 
 
@@ -443,6 +444,19 @@ def test_opis_zgodny_z_limitami(narzedzie):
 def test_przyklad_z_opisu_dziala(sciezka, narzedzie):
     przyklad = narzedzie.description.split("jedno zapytanie, np.")[1]
     assert tabela(server.query_sql(przyklad)) == ["rok | srednia", "2026 | 4.26"]
+
+
+def test_opis_ostrzega_przed_porownaniem_roku_z_liczba(sciezka, narzedzie):
+    assert "porównuj z '2025', nie z 2025" in narzedzie.description
+    # Zachowanie, o którym mówi opis: próbka ma tylko notowania z 2026 r.
+    sql = "SELECT count(*) AS n FROM v_mid_rate WHERE substr(effective_date, 1, 4) {}"
+    warunki = {">= '2027'": "0", ">= 2027": "4", "= '2026'": "4", "= 2026": "0"}
+    assert {w: tabela(server.query_sql(sql.format(w)))[1] for w in warunki} == warunki
+
+
+def test_opis_kursy_walut_podaje_limity_ostatnie():
+    (opis,) = [n.description for n in asyncio.run(server.mcp.list_tools()) if n.name == "kursy_walut"]
+    assert f"1–{klient.LIMIT_OSTATNIE}" in opis and f"1–{klient.LIMIT_OSTATNIE_TABLES}" in opis
 
 
 def test_dluzsze_zapytanie_nie_blokuje_serwera(sciezka, monkeypatch):

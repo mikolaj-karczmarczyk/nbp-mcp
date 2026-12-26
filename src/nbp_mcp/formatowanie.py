@@ -170,13 +170,25 @@ def komunikat_brak_danych(tabela: str, od, do, ostatnie, kod: str | None = None)
 def inne_tabele(tabela: str) -> str:
     return " lub ".join(t for t in TABELE if t != tabela)
 
-def odpowiedz_kursy(wiersze: list[dict], uwagi: list[str], tabela: str, od, do, ostatnie) -> str:
-    """Pełna odpowiedź narzędzia: lista albo podsumowanie (ponad MAKS_WIERSZY) i uwagi."""
+def komunikat_waluta_nieaktualna(kod: str, tabela: str, ostatnia: str | None, najnowsza: str) -> str:
+    kiedy = f"Ostatnio była w niej {ostatnia}." if ostatnia else "Nie udało się sprawdzić, kiedy była w niej ostatnio."
+    return (
+        f"Waluty {kod} nie ma w bieżącej tabeli {tabela} (publikacja {najnowsza}). "
+        f"{kiedy} Może być w tabeli {inne_tabele(tabela)}."
+    )
+
+def odpowiedz_kursy(
+    wiersze: list[dict], uwagi: list[str], tabela: str, od, do, ostatnie, ostrzezenia: list[str] | None = None
+) -> str:
+    """Pełna odpowiedź narzędzia: ostrzeżenia, lista albo podsumowanie (ponad MAKS_WIERSZY) i uwagi."""
     if not wiersze:
         return "\n".join(uwagi) if uwagi else komunikat_brak_danych(tabela, od, do, ostatnie)
     tresc = podsumuj(wiersze, tabela) if len(wiersze) > MAKS_WIERSZY else formatuj(wiersze, tabela)
     if uwagi:
         tresc += "\n\nUwagi:\n" + "\n".join(uwagi)
+    if ostrzezenia:
+        # Nad notowaniami, żeby nie zginęły pod długą listą.
+        tresc = "\n".join(ostrzezenia) + "\n\n" + tresc
     return tresc
 
 # ---------- ceny złota ----------
@@ -245,15 +257,19 @@ def _wartosc_sql(wartosc) -> str:
 def wiersz_sql(wartosci) -> str:
     return " | ".join(_wartosc_sql(w) for w in wartosci)
 
-def odpowiedz_sql(stan: dict[str, str | None], naglowek: str, wiersze: list[str], limit: str | None) -> str:
-    """Pełna odpowiedź query_sql. Daty danych i ucięcie są nad tabelą, żeby nie zginęły pod długim wynikiem."""
-    daty = {zrodlo: data or "brak danych" for zrodlo, data in stan.items()}
+def odpowiedz_sql(
+    stan: dict[str, tuple[str, str] | None], luki: str | None, naglowek: str, wiersze: list[str], limit: str | None
+) -> str:
+    """Pełna odpowiedź query_sql. Zakres danych, luki i ucięcie są nad tabelą, żeby nie zginęły pod długim wynikiem."""
+    daty = {zrodlo: " – ".join(zakres) if zakres else "brak danych" for zrodlo, zakres in stan.items()}
     linie = [
         (
-            f"Dane w bazie do: A {daty['A']}, B {daty['B']}, C {daty['C']} "
-            f"(notowania do {daty['notowania C']}), złoto {daty['złoto']}."
+            f"Dane w bazie: A {daty['A']}, B {daty['B']}, C {daty['C']} "
+            f"(notowania {daty['notowania C']}), złoto {daty['złoto']}."
         ),
     ]
+    if luki:
+        linie.append(luki)
     if limit:
         linie.append(
             f"UWAGA: wynik ucięty (limit {limit}). Pokazano wierszy: {len(wiersze)}, jest ich więcej. "

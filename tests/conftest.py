@@ -26,11 +26,17 @@ WALUTY = {
     "b": {"AFN": "afgani (Afganistan)", "MNT": "tugrik (Mongolia)", "VES": "boliwar soberano (Wenezuela)"},
     "c": {"USD": "dolar amerykański", "EUR": "euro", "CHF": "frank szwajcarski", "GBP": "funt szterling"},
 }
+# Waluty, które wypadły z tabeli A: (nazwa, pierwszy i ostatni dzień). RUB dawno, BGN kilka dni przed DZIS_API.
+WYCOFANE = {
+    "RUB": ("rubel rosyjski", date(2022, 1, 3), date(2022, 3, 8)),
+    "BGN": ("lew (Bułgaria)", date(2026, 12, 7), date(2026, 12, 10)),
+}
 # Jak w prawdziwym API: tabele A i C do 2004-04-30 mają stary format (country i symbol
 # zamiast currency), a do 2002-02-28 także powtórzony kod EUR (wpis na kraj, tylko w /tables).
 STARY_FORMAT_DO = date(2004, 4, 30)
 POWTORZENIA_EUR_DO = date(2002, 2, 28)
 LIMITY = {"tables": 93, "rates": 367, "cenyzlota": 367}
+LIMITY_OSTATNIE = {"tables": 67, "rates": 255, "cenyzlota": 255}
 
 DATA = r"(\d{4}-\d{2}-\d{2})"
 
@@ -46,8 +52,8 @@ def _dni_publikacji(tabela: str | None, od: date, do: date) -> list[date]:
     return dni
 
 
-def _ostatnie_dni(tabela: str | None, n: int) -> list[date]:
-    return _dni_publikacji(tabela, DZIS_API - timedelta(days=400), DZIS_API)[-n:]
+def _ostatnie_dni(tabela: str | None, n: int, koniec: date = DZIS_API) -> list[date]:
+    return _dni_publikacji(tabela, koniec - timedelta(days=400), koniec)[-n:]
 
 
 def _numer(tabela: str, d: date) -> str:
@@ -80,7 +86,10 @@ def _stary_format(tabela: str, d: date) -> bool:
 def _kursy_tabeli(tabela: str, d: date) -> list[dict]:
     """Pole rates jednej tabeli z /tables."""
     if not _stary_format(tabela, d):
-        return [{"currency": nazwa, "code": kod, **_kurs(tabela, kod, d)} for kod, nazwa in WALUTY[tabela].items()]
+        waluty = dict(WALUTY[tabela])
+        if tabela == "a":
+            waluty |= {kod: nazwa for kod, (nazwa, od, do) in WYCOFANE.items() if od <= d <= do}
+        return [{"currency": nazwa, "code": kod, **_kurs(tabela, kod, d)} for kod, nazwa in waluty.items()]
     kursy = []
     for kod in WALUTY[tabela]:
         kraje = ("RFN", "UGW") if kod == "EUR" and d <= POWTORZENIA_EUR_DO else (f"kraj {kod}",)
@@ -88,12 +97,14 @@ def _kursy_tabeli(tabela: str, d: date) -> list[dict]:
     return kursy
 
 
-def _wybierz_dni(tabela: str | None, reszta: str, rodzaj: str) -> list[date]:
+def _wybierz_dni(tabela: str | None, reszta: str, rodzaj: str, koniec: date = DZIS_API) -> list[date]:
     """Interpretuje końcówkę ścieżki: "", /{data}, /{od}/{do}, /last/{n}."""
     if reszta == "":
-        return _ostatnie_dni(tabela, 1)
+        return _ostatnie_dni(tabela, 1, koniec)
     if m := re.fullmatch(r"/last/(\d+)", reszta):
-        return _ostatnie_dni(tabela, int(m.group(1)))
+        n = int(m.group(1))
+        assert n <= LIMITY_OSTATNIE[rodzaj], f"/last/{n} przekracza limit {rodzaj}"
+        return _ostatnie_dni(tabela, n, koniec)
     if m := re.fullmatch(rf"/{DATA}", reszta):
         d = date.fromisoformat(m.group(1))
         return _dni_publikacji(tabela, d, d)
@@ -123,12 +134,15 @@ def odpowiedz_api(sciezka: str):
     if m := re.fullmatch(r"exchangerates/rates/([abc])/([a-z]{3})(.*)", sciezka):
         t, kod, reszta = m.groups()
         kod = kod.upper()
-        dni = _wybierz_dni(t, reszta, "rates")
-        if kod not in WALUTY[t] or not dni:
+        notowana = (WALUTY[t].get(kod), date.min, DZIS_API)
+        nazwa, pierwszy, ostatni = WYCOFANE.get(kod, notowana) if t == "a" else notowana
+        # Jak w NBP: bez dat i dla /last/N ostatnie notowania waluty, nawet sprzed lat.
+        dni = [d for d in _wybierz_dni(t, reszta, "rates", ostatni) if pierwszy <= d <= ostatni]
+        if nazwa is None or not dni:
             raise BrakDanych()
         # Jak w NBP: /rates/c nie podaje tradingDate, a o nazwie waluty dla całej
         # odpowiedzi decyduje format pierwszego dnia.
-        opis = {"country": f"kraj {kod}", "symbol": "000"} if _stary_format(t, dni[0]) else {"currency": WALUTY[t][kod]}
+        opis = {"country": f"kraj {kod}", "symbol": "000"} if _stary_format(t, dni[0]) else {"currency": nazwa}
         return {
             "table": t.upper(),
             **opis,

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nbp_mcp.baza import polacz
+from nbp_mcp.ciaglosc import ostrzezenie_o_lukach
 from nbp_mcp.formatowanie import wiersz_sql
 
 LIMIT_SEKUND = 3.0  # krócej niż 5 s, które loader czeka na zapis zablokowany przez odczyt
@@ -58,7 +59,8 @@ class BladZapytania(Exception):
 
 @dataclass(frozen=True)
 class WynikSQL:
-    stan: dict[str, str | None]  # ostatnia data źródeł A, B, C i złoto oraz notowania C
+    stan: dict[str, tuple[str, str] | None]  # pierwsza i ostatnia data źródeł A, B, C i złoto oraz notowania C
+    luki: str | None  # ostrzeżenie o brakach w środku danych
     naglowek: str
     wiersze: list[str]  # sformatowane, w granicach limitów
     limit: str | None  # limit, na którym wynik ucięto; None = wynik pełny
@@ -74,14 +76,14 @@ def wykonaj(sql: str, sciezka: str | Path) -> WynikSQL:
     try:
         try:
             db = polacz(sciezka, tylko_odczyt=True)
-            stan, widoki = _stan_danych(db), _kolumny_widokow(db)
+            stan, luki, widoki = _stan_danych(db), ostrzezenie_o_lukach(db), _kolumny_widokow(db)
         except sqlite3.Error as e:
             raise BladZapytania(_opisz_blad_bazy(e, sciezka)) from e
         if not any(stan.values()):
             raise BladZapytania(f"Baza {sciezka} nie zawiera danych. Załaduj je: {ZALADUJ}")
         try:
             _zabezpiecz(db)
-            return WynikSQL(stan, *_pobierz(db, sql))
+            return WynikSQL(stan, luki, *_pobierz(db, sql))
         except (sqlite3.Error, UnicodeError) as e:
             raise BladZapytania(_opisz_blad(e, widoki)) from e
     except MemoryError as e:
@@ -124,16 +126,16 @@ def _zabezpiecz(db: sqlite3.Connection) -> None:
 # ---------- odczyt ----------
 
 
-def _stan_danych(db: sqlite3.Connection) -> dict[str, str | None]:
-    """Do jakiego dnia sięgają dane. Z faktów i nagłówków, nie z dim_date (kalendarz sięga 2035 r.)."""
+def _stan_danych(db: sqlite3.Connection) -> dict[str, tuple[str, str] | None]:
+    """Pierwszy i ostatni dzień danych. Z faktów i nagłówków, nie z dim_date (kalendarz sięga 2035 r.)."""
     stan = {}
     for tabela in ("A", "B", "C"):
-        (stan[tabela],) = db.execute(
-            "SELECT max(effective_date) FROM dim_nbp_table WHERE table_type = ?", (tabela,)
+        stan[tabela] = db.execute(
+            "SELECT min(effective_date), max(effective_date) FROM dim_nbp_table WHERE table_type = ?", (tabela,)
         ).fetchone()
-    (stan["notowania C"],) = db.execute("SELECT max(trading_date) FROM dim_nbp_table").fetchone()
-    (stan["złoto"],) = db.execute("SELECT max(date) FROM fact_gold_price").fetchone()
-    return stan
+    stan["notowania C"] = db.execute("SELECT min(trading_date), max(trading_date) FROM dim_nbp_table").fetchone()
+    stan["złoto"] = db.execute("SELECT min(date), max(date) FROM fact_gold_price").fetchone()
+    return {zrodlo: zakres if zakres[0] else None for zrodlo, zakres in stan.items()}
 
 
 def _kolumny_widokow(db: sqlite3.Connection) -> dict[str, list[str]]:

@@ -136,6 +136,13 @@ def test_pelny_przebieg(laduj, api, db, capsys):
     assert "Tabela A 2025-03-10 – 2025-03-14: wstawione 30, pominięte 0" in capsys.readouterr().out
 
 
+def test_kursy_zapisane_z_pelna_dokladnoscia(laduj, api, db):
+    """Prawdziwe kursy z tabeli A: IDR ma 8 miejsc po przecinku, HUF 6."""
+    laduj_dzien(laduj, api, "2025-03-12", ("HUF", "forint", "0.012093"), ("IDR", "rupia", "0.00022547"))
+    assert db.execute("SELECT currency_code, mid FROM fact_mid_rate ORDER BY 1").fetchall() == [
+        ("HUF", 0.012093), ("IDR", 0.00022547)]
+
+
 def test_meta_load_source_i_params(laduj, db):
     laduj("--zrodla", "zloto,a", *TYDZIEN)
     source, params, poczatek, koniec = db.execute(

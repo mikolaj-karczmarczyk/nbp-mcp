@@ -14,11 +14,12 @@ TABELE = ("A", "B", "C")
 NAJWCZESNIEJSZA_DATA = date(2002, 1, 2)
 NAJWCZESNIEJSZA_DATA_ZLOTO = date(2013, 1, 2)
 # Limity NBP: zakres dat w jednym zapytaniu (liczony włącznie, z zapasem)
-# i maksymalna liczba wyników dla /last/{N}.
+# i maksymalna liczba wyników dla /last/{N}: w /rates i cenach złota 255, w /tables tylko 67.
 LIMIT_DNI_TABLES = 93
 LIMIT_DNI_RATES = 367
 LIMIT_DNI_ZLOTO = 367
 LIMIT_OSTATNIE = 255
+LIMIT_OSTATNIE_TABLES = 67
 
 
 class BladNBP(Exception):
@@ -54,7 +55,10 @@ async def pobierz(client: httpx2.AsyncClient, sciezka: str):
     if odpowiedz.status_code != 200:
         klasa = BladPrzejsciowy if odpowiedz.status_code >= 500 else BladNBP
         raise klasa(f"Błąd API NBP (kod HTTP {odpowiedz.status_code}). Spróbuj ponownie później.")
-    return json.loads(odpowiedz.text, parse_float=Decimal)
+    try:
+        return json.loads(odpowiedz.text, parse_float=Decimal)
+    except ValueError:
+        raise BladNBP("API NBP zwróciło odpowiedź, która nie jest poprawnym JSON. Spróbuj ponownie później.") from None
 
 
 def podziel_zakres(od: date, do: date, max_dni: int) -> list[tuple[date, date]]:

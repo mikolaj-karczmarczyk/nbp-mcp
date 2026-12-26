@@ -24,6 +24,7 @@ import httpx2
 
 from nbp_mcp import klient
 from nbp_mcp.baza import DOMYSLNA_SCIEZKA, polacz
+from nbp_mcp.ciaglosc import ostrzezenie_o_lukach
 from nbp_mcp.klient import BladNBP, BladPrzejsciowy, BrakDanych
 
 ZLOTO = "zloto"
@@ -464,7 +465,7 @@ def _laduj_zrodlo(
             print(f"  Ostrzeżenie – {ostrzezenie}")
 
 
-def _wypisz_podsumowanie(plany: list[Plan], wyniki: dict[str, Wynik]) -> None:
+def _wypisz_podsumowanie(db: sqlite3.Connection, plany: list[Plan], wyniki: dict[str, Wynik]) -> None:
     print("\nPodsumowanie:")
     for plan in plany:
         nazwa = _nazwa(plan.zrodlo)
@@ -477,6 +478,13 @@ def _wypisz_podsumowanie(plany: list[Plan], wyniki: dict[str, Wynik]) -> None:
             print(f"  {nazwa} {plan.od} – {plan.do}: wstawione {w.wstawione}, pominięte {w.pominiete}, "
                   f"usunięte powtórzenia {w.powtorzenia}, ostrzeżenia {len(w.ostrzezenia)}, "
                   f"w tym kursy zerowe {w.zerowe}")
+    try:
+        # Cała baza, a nie tylko ten przebieg: zwykła aktualizacja nie uzupełnia luk po dawnym przerwaniu.
+        luki = ostrzezenie_o_lukach(db)
+    except sqlite3.Error as e:
+        luki = f"Nie udało się sprawdzić ciągłości danych: {e}"
+    if luki:
+        print(f"\n{luki}")
 
 
 def _wykonaj_przebieg(db: sqlite3.Connection, opcje: argparse.Namespace, plany: list[Plan], pauza: Callable) -> int:
@@ -504,13 +512,13 @@ def _wykonaj_przebieg(db: sqlite3.Connection, opcje: argparse.Namespace, plany: 
             _zakoncz(db, load_id, "error", komunikat)
         except sqlite3.Error as blad_zapisu:
             print(f"Nie udało się zapisać statusu przebiegu: {blad_zapisu}", file=sys.stderr)
-        _wypisz_podsumowanie(plany, wyniki)
+        _wypisz_podsumowanie(db, plany, wyniki)
         print(f"\nBłąd: {komunikat}\nZapisane fragmenty zostają w bazie. Aby powtórzyć ten sam przebieg:\n"
               f"  {_polecenie(opcje)}", file=sys.stderr)
         if not isinstance(e, (Exception, KeyboardInterrupt)):
             raise
         return 130 if przerwany else 1
-    _wypisz_podsumowanie(plany, wyniki)
+    _wypisz_podsumowanie(db, plany, wyniki)
     return 0
 
 

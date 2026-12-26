@@ -44,6 +44,7 @@ OCZEKIWANE = [
         "2026-12-21 | USD | 4.1458 | 4.142 | -0.09",
     ],
 ]
+ZAKRES = r"\d{4}-\d\d-\d\d – \d{4}-\d\d-\d\d"
 
 
 @pytest.fixture
@@ -75,8 +76,17 @@ def test_readme_ma_trzy_zapytania():
     assert len(ZAPYTANIA) == len(OCZEKIWANE)
 
 
+def test_przykladowe_wyniki_maja_obecny_naglowek():
+    naglowki = re.findall(r"^```text\n(.*)$", README, re.MULTILINE)
+    assert len(naglowki) == 2
+    for naglowek in naglowki:
+        assert re.fullmatch(
+            rf"Dane w bazie: A {ZAKRES}, B {ZAKRES}, C {ZAKRES} \(notowania {ZAKRES}\), złoto {ZAKRES}\.", naglowek
+        )
+
+
 @pytest.mark.parametrize("numer", range(len(OCZEKIWANE)))
 def test_zapytanie_z_readme(baza, numer):
     odpowiedz = server.query_sql(ZAPYTANIA[numer])
-    assert odpowiedz.startswith("Dane w bazie do:"), odpowiedz
+    assert odpowiedz.startswith("Dane w bazie:"), odpowiedz
     assert odpowiedz.split("\n\n", 1)[1].split("\n") == OCZEKIWANE[numer]

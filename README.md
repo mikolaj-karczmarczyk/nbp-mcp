@@ -15,7 +15,7 @@ Poniżej są prawdziwe wyniki narzędzia `query_sql`, z danymi do 2026-12-23. Za
 Kursy w złotych za 1 euro; rok 2026 jest niepełny.
 
 ```text
-Dane w bazie do: A 2026-12-23, B 2026-12-23, C 2026-12-23 (notowania do 2026-12-22), złoto 2026-12-23.
+Dane w bazie: A 2002-01-02 – 2026-12-23, B 2002-01-02 – 2026-12-23, C 2002-01-02 – 2026-12-23 (notowania 2001-12-31 – 2026-12-22), złoto 2013-01-02 – 2026-12-23.
 Wierszy: 5
 
 rok | notowania | sredni_kurs | minimum | maksimum
@@ -31,7 +31,7 @@ rok | notowania | sredni_kurs | minimum | maksimum
 `price` to cena w złotych, `price_usd` w dolarach amerykańskich, a `usd_mid` to kurs dolara użyty do przeliczenia.
 
 ```text
-Dane w bazie do: A 2026-12-23, B 2026-12-23, C 2026-12-23 (notowania do 2026-12-22), złoto 2026-12-23.
+Dane w bazie: A 2002-01-02 – 2026-12-23, B 2002-01-02 – 2026-12-23, C 2002-01-02 – 2026-12-23 (notowania 2001-12-31 – 2026-12-22), złoto 2013-01-02 – 2026-12-23.
 Wierszy: 5
 
 effective_date | price | usd_effective_date | usd_mid | price_usd
@@ -118,6 +118,8 @@ uv run python -m nbp_mcp.ladowanie --od 2026-12-01
 
 Udane ładowanie kończy się częścią „Podsumowanie” z liczbą wstawionych wierszy, a nieudane komunikatem „Błąd”. Po tak krótkim ładowaniu pierwsza cena złota nie ma jeszcze ceny w dolarach, bo w bazie brakuje wcześniejszego kursu.
 
+To tylko próba: baza obejmuje wtedy kilka tygodni, więc np. „średnia za 2026 rok” byłaby policzona z samego grudnia. Zakres danych podaje początek każdej odpowiedzi `query_sql`.
+
 Potem pobierz całą historię: kursy od 2002-01-02 i ceny złota od 2013-01-02.
 
 ```bash
@@ -126,7 +128,7 @@ uv run python -m nbp_mcp.ladowanie --od 2002-01-02
 
 Pełna historia do 2026-12-25 to 311 zapytań do API NBP, jedno po drugim. Zmierzony przebieg trwał 1 min 52 s, ale część danych była już wtedy w bazie. Baza zajmuje ok. 13 MB.
 
-Podczas ładowania pojawią się dwa ostrzeżenia o kursie 0 waluty ZWR z lutego 2009 r. To znana cecha danych, a nie błąd. Jeśli ładowanie się przerwie, uruchom to samo polecenie jeszcze raz: zapisane dane zostaną pominięte.
+Podczas ładowania pojawią się dwa ostrzeżenia o kursie 0 waluty ZWR z lutego 2009 r. To znana cecha danych, a nie błąd. Jeśli ładowanie się przerwie, uruchom to samo pełne polecenie jeszcze raz: zapisane dane zostaną pominięte. Zwykła aktualizacja z kroku 9 nie wystarczy, bo pobiera tylko dane nowsze niż ostatnie w bazie, a luka w środku fałszuje wyniki. Dopóki luka jest w bazie, ostrzegają o niej loader i `query_sql` („UWAGA: w środku danych brakuje…”).
 
 ### 6. Sprawdzenie bez Claude
 
@@ -134,7 +136,7 @@ Podczas ładowania pojawią się dwa ostrzeżenia o kursie 0 waluty ZWR z lutego
 uv run python -c "import server; print(server.query_sql('SELECT count(*) AS kursy FROM v_mid_rate'))"
 ```
 
-Wynik zaczyna się od „Dane w bazie do:” i podaje liczbę kursów.
+Wynik zaczyna się od „Dane w bazie:” i podaje liczbę kursów.
 
 ### 7. Podłączenie do Claude
 
@@ -169,7 +171,7 @@ claude mcp add --scope user --transport stdio nbp -- "SCIEZKA_DO_UV" --directory
 ### 8. Sprawdzenie w Claude
 
 - Claude Desktop: przy polu wiadomości kliknij przycisk **Add files, connectors, and more**, potem **Connectors** i **Manage connectors**. Na liście powinien być serwer `nbp` z trzema narzędziami.
-- Claude Code: `claude mcp list` powinno pokazać `nbp` ze stanem `Connected`.
+- Claude Code: w nowym folderze najpierw uruchom `claude` i potwierdź, że ufasz temu folderowi. Potem `claude mcp list` powinno pokazać `nbp` ze stanem `Connected`. Bez potwierdzenia zobaczysz `Not checked (folder not trusted…)`.
 
 Następnie zapytaj na przykład: „Do jakiego dnia sięgają dane w lokalnej bazie NBP?”.
 
@@ -256,7 +258,7 @@ LIMIT 10
 - **Puste zamiast zgadywania.** Gdy waluty nie było w poprzedniej tabeli, poprzedni kurs jest pusty. Porównanie ze starszym kursem wyglądałoby na zwykłą zmianę między tabelami.
 - **Nietypowe dane są widoczne.** Inna wartość niż w bazie daje ostrzeżenie i niczego nie nadpisuje, a sprzeczne kursy w jednej tabeli zatrzymują ładowanie.
 - **Dwie warstwy ochrony `query_sql`.** Baza jest otwierana tylko do odczytu, a osobna kontrola przepuszcza tylko zapytania `SELECT` i funkcje z listy. Sam tryb odczytu nie wystarcza, bo niektóre polecenia SQLite tworzą nowe pliki na dysku.
-- **Dane zapisuje tylko loader.** Serwer, z którego korzysta Claude, nigdy nie zmienia bazy, a każda odpowiedź `query_sql` z danymi podaje, do jakiego dnia one sięgają.
+- **Dane zapisuje tylko loader.** Serwer, z którego korzysta Claude, nigdy nie zmienia bazy, a każda odpowiedź `query_sql` z danymi podaje, jaki okres one obejmują, i ostrzega o wykrytych lukach w środku.
 - **Cena złota w dolarach według reguły odtworzonej z danych.** Cena NBP odpowiada cenie w dolarach za gram, zaokrąglonej do centa i pomnożonej przez kurs dolara z poprzedniej tabeli A (wynik zaokrąglony do grosza). Reguła pasuje do wszystkich 3526 cen od 2013-01-02 do 2026-12-23, ale nie jest oficjalną metodologią NBP.
 
 ## Ograniczenia

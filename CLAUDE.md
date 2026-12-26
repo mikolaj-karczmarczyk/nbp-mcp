@@ -14,10 +14,13 @@
   - klient.py: zapytania do API, podział zakresów dat, ujednolicanie odpowiedzi. BladPrzejsciowy (sieć, 5xx) = błąd wart ponowienia;
     ponawia tylko loader, narzędzia MCP nie.
   - notowania.py: pobieranie dla narzędzi MCP – wybór /rates albo /tables, scalenie odpowiedzi i powtórzonych kodów, uwagi o brakujących walutach.
+    Zasady w sekcji „kursy_walut”.
     klient.pobierz i klient.pobierz_wiele wołane przez moduł klient (testy podmieniają klient.pobierz).
   - walidacja.py: sprawdzanie parametrów narzędzi MCP (tabela, daty, okres, kody walut).
   - formatowanie.py: teksty odpowiedzi narzędzi MCP (listy, podsumowania, komunikaty o braku danych, wynik query_sql).
   - zapytania.py: wykonanie zapytania dla query_sql – strażnik, limity, opisy błędów. Zasady w sekcji „query_sql”.
+  - ciaglosc.py: ostrzezenie_o_lukach(db) – jedyne sprawdzenie luk w środku danych, wspólne dla query_sql i loadera.
+    Zasady w sekcji „Luki w danych”.
   - schemat.sql: schemat bazy (tabele: CREATE TABLE IF NOT EXISTS, widoki: DROP + CREATE), czytany przez importlib.resources (jest w wheelu).
   - baza.py: polacz(sciezka, tylko_odczyt=False) – zawsze PRAGMA foreign_keys = ON, tryb tylko do odczytu przez URI mode=ro;
     utworz_baze(sciezka) – idempotentne (katalog, schemat, dim_date 2001-01-01…2035-12-31).
@@ -49,6 +52,32 @@
   Reguła odtworzona z danych (3526 z 3526 cen do 2026-12-23; inne przesunięcia kursu ok. 27%, czyli przypadek), a nie oficjalna
   metodologia NBP. Liczy się poprzednia tabela A, nie poprzedni dzień z ceną złota: cena z 2018-11-13 używa kursu z 2018-11-12.
   Sprawdzenie w SQL wymaga tolerancji: abs(round(price_usd, 2) * usd_mid - price) <= 0.005 + 1e-9 (błąd zapisu REAL).
+
+- /rates/{tabela}/{kod} bez dat i z /last/N zwraca ostatnie notowania waluty, nawet sprzed lat (RUB w A: 2022-03-08, DEM w A: 2001-12-31).
+- /last/N: najwyżej 255 w /rates i cenach złota, ale tylko 67 w /tables (więcej = 400).
+
+## kursy_walut
+- Stare notowanie nie może wyglądać na bieżące. Waluta jest bieżąca, gdy ma kurs w najnowszej tabeli swojego typu z API;
+  o tym decyduje data tej tabeli, nigdy próg dni.
+  - Bieżący kurs (bez dat i ostatnie): zawsze z /tables. Waluty spoza najnowszej tabeli: komunikat z datą ostatniego
+    notowania (z /rates) i wskazaniem innych tabel, bez wartości kursu.
+  - ostatnie=N: notowania zostają, a linia „UWAGA: poniższe kursy … nie są bieżące” stoi nad nimi. Najnowsza tabela
+    jest pobierana przed kursami, żeby publikacja między zapytaniami nie dała fałszywej uwagi.
+  - Zapytania z datami: bez tej kontroli.
+  - Błąd zapytania pomocniczego o datę ostatniego notowania nie odbiera kursów pozostałych walut.
+- ostatnie > 67 przy pobieraniu przez /tables (tabela C, kilka walut, cała tabela) jest odrzucane przed zapytaniem do API.
+- Odpowiedź 200, która nie jest poprawnym JSON = BladNBP (nie BladPrzejsciowy, więc loader jej nie ponawia).
+
+## Luki w danych
+- A, B, C: numery tabel w roku są kolejne, a rok zaczyna się od numeru 1. Na przełomie roku liczy się też odstęp w dniach
+  (MAKS_ODSTEP_DNI), bo sam numer 1 nie pokazuje, że brakuje końcówki poprzedniego roku.
+  Ograniczenie: brak najwyżej 4 ostatnich tabel roku w A i C albo jednej w B nie jest zgłaszany.
+- Złoto nie ma numerów: luka = ponad 7 dni między cenami (w historii najwyżej 6). Pojedynczy brak, np. 2018-11-12,
+  nie jest zgłaszany, krótka luka po błędnym ładowaniu też nie.
+- Dane mogą zaczynać się i kończyć w dowolnym dniu – to nie luka; zakres podaje nagłówek query_sql.
+- Zalecane --od to początek najstarszego źródła, a nie początek luki: po przerwanym pełnym ładowaniu pozostałe źródła
+  mogą zaczynać się za późno.
+- Na pełnej bazie ma być zero ostrzeżeń. Sprawdzenie obejmuje całą bazę przy każdym query_sql i w każdym podsumowaniu loadera.
 
 ## Baza danych (SQLite)
 - Plik: data/nbp.db, poza gitem. Zawiera prawdziwe dane: nie usuwaj go i nie twórz od nowa bez wyraźnej zgody użytkownika
@@ -127,7 +156,8 @@
     procesu; przekroczenie moduł sqlite3 zgłasza jako MemoryError, także w zapytaniu działającym obok kosztownego.
 - Wiersze są formatowane w trakcie pobierania; po przekroczeniu limitu pobieranie się kończy, a wynik mówi, że jest ucięty.
 - Tekst w cudzysłowie to wyłącznie nazwa (DQS wyłączone): literówka w nazwie kolumny daje błąd, a nie cichy tekst.
-- Każda odpowiedź podaje, do jakiego dnia sięgają dane, liczone z faktów i nagłówków, nie z dim_date.
+- Każda odpowiedź podaje początek i koniec danych każdego źródła, liczone z faktów i nagłówków, nie z dim_date,
+  oraz ostrzeżenie o lukach w środku.
 - Błędy to BladZapytania: gotowy tekst dla modelu, ze wskazówką lub listą widoków.
 - Zmiana widoku v_ albo limitu wymaga zmiany opisu narzędzia w server.py (pilnuje tego test).
 
@@ -146,5 +176,8 @@
 ## Testy
 - pytest (uv run pytest). Każda zmiana z testami.
 - tests/test_readme.py wycina bloki ```sql z README.md i uruchamia je na próbce: zmiana zapytania w README = zmiana
-  oczekiwanego wyniku w teście. Przykładowe wyniki w README (bloki ```text) pochodzą z data/nbp.db i nie są pilnowane testem.
+  oczekiwanego wyniku w teście. Przykładowe wyniki w README (bloki ```text) pochodzą z data/nbp.db; test pilnuje tylko formatu
+  ich nagłówka, nie wartości.
+- Fałszywe API (tests/conftest.py) pilnuje limitów prawdziwego: długości zakresu i /last/N. Numeruje tabele dniem roku,
+  więc loader na jego danych słusznie zgłasza luki.
 - Styl: uv run ruff check – ma być bez uwag. Domyślne reguły ruff w wersji ustalonej w pyproject.toml.

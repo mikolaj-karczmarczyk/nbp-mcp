@@ -43,6 +43,10 @@ async def kursy_walut(
     (zwykle następny dzień roboczy). Przy pytaniu o kursy z danego dnia lub okresu
     chodzi zwykle o daty notowania.
 
+    Waluta mogła zniknąć z tabeli albo przejść do innej (np. RUB: tabela A do 2022-03-08, potem B).
+    Pytanie o bieżący kurs takiej waluty zwraca informację, kiedy była w tabeli ostatnio, a nie stary kurs;
+    wtedy zapytaj o inną tabelę. Przy ostatnie=N stare notowania są poprzedzone linią „UWAGA: … nie są bieżące”.
+
     „Dolar” bez dopowiedzenia oznacza dolara amerykańskiego (USD).
 
     Args:
@@ -55,7 +59,8 @@ async def kursy_walut(
             Zakres data_od/data_do (i pojedyncza data_od) filtruje po dacie publikacji.
             Dla tabeli C, żeby objąć notowania z danego okresu, przesuń zakres o jeden
             dzień roboczy do przodu (nie dalej niż do dzisiaj – data z przyszłości jest odrzucana).
-        ostatnie: liczba ostatnich notowań (1–255). Nie łącz z datami.
+        ostatnie: liczba ostatnich notowań. Nie łącz z datami. Jedna waluta z tabeli A lub B: 1–255.
+            Tabela C, kilka walut albo cała tabela: 1–67; po więcej podaj zakres dat.
             Bez dat i bez ostatnie = bieżąca (ostatnio opublikowana) tabela.
 
     Przykłady:
@@ -73,8 +78,8 @@ async def kursy_walut(
         tabela = waliduj_tabele(tabela)
         lista_kodow = waliduj_kody(kody)
         od, do = waliduj_okres(data_od, data_do, ostatnie)
-        wiersze, uwagi = await pobierz_kursy(tabela, lista_kodow, od, do, ostatnie)
-        return odpowiedz_kursy(wiersze, uwagi, tabela, od, do, ostatnie)
+        wiersze, uwagi, ostrzezenia = await pobierz_kursy(tabela, lista_kodow, od, do, ostatnie)
+        return odpowiedz_kursy(wiersze, uwagi, tabela, od, do, ostatnie, ostrzezenia)
     except BrakDanych:
         return komunikat_brak_danych(tabela, od, do, ostatnie)
     except BladNBP as e:
@@ -133,8 +138,9 @@ def query_sql(sql: str) -> str:
     """Zapytanie SQL (SQLite, tylko odczyt) do lokalnej bazy z historią kursów NBP i cen złota.
 
     Używaj do analiz: średnie, zmiany, rankingi, porównania walut, łączenie kursów z ceną złota.
-    Po najnowsze kursy i ceny użyj kursy_walut i cena_zlota: baza sięga tylko do dnia
-    ostatniego ładowania, podanego w każdej odpowiedzi.
+    Po najnowsze kursy i ceny użyj kursy_walut i cena_zlota: baza sięga tylko do dnia ostatniego ładowania.
+    Każda odpowiedź podaje początek i koniec danych każdego źródła, a UWAGA nad wynikiem ostrzega o lukach
+    w środku (nie wykrywa braku kilku ostatnich dni roku ani kilku kolejnych cen złota). Gdy pytanie wykracza poza te dane, powiedz to użytkownikowi.
 
     Widoki:
     - v_mid_rate(effective_date, table_type, table_no, currency_code, currency_name, mid, prev_effective_date, prev_mid)
@@ -172,6 +178,8 @@ def query_sql(sql: str) -> str:
       AND (mid > 2 * prev_mid OR prev_mid > 2 * mid) ORDER BY effective_date
       ZWR nie ma notowań z 2009-02-11 i 2009-02-18 (NBP podał kurs 0), a od 2009-02-25 ma kurs w innej skali.
     - currency_name to najnowsza znana nazwa; grupuj po currency_code.
+    - Rok z substr(effective_date, 1, 4) to tekst: porównuj z '2025', nie z 2025. Porównanie >= z liczbą
+      zwraca po cichu wszystkie wiersze, a = z liczbą żadnego.
 
     Zasady: jedno zapytanie SELECT (także WITH); PRAGMA, ATTACH i zapis są odrzucane.
     Daty to tekst 'RRRR-MM-DD'. Teksty w apostrofach, nie w cudzysłowach.
@@ -189,7 +197,7 @@ def query_sql(sql: str) -> str:
     """
     try:
         wynik = wykonaj(sql, DOMYSLNA_SCIEZKA)
-        return odpowiedz_sql(wynik.stan, wynik.naglowek, wynik.wiersze, wynik.limit)
+        return odpowiedz_sql(wynik.stan, wynik.luki, wynik.naglowek, wynik.wiersze, wynik.limit)
     except BladZapytania as e:
         return str(e)
 

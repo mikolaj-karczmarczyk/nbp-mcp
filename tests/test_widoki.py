@@ -71,7 +71,7 @@ def db(tmp_path, monkeypatch):
 def wiersze(sql: str) -> list[list[str]]:
     """Wiersze wyniku query_sql (bez nagłówka), podzielone na kolumny."""
     odpowiedz = server.query_sql(sql)
-    assert odpowiedz.startswith("Dane w bazie do:"), odpowiedz
+    assert odpowiedz.startswith("Dane w bazie:"), odpowiedz
     return [wiersz.split(" | ") for wiersz in odpowiedz.split("\n\n", 1)[1].split("\n")[1:]]
 
 
