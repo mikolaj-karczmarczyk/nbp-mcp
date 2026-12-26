@@ -138,8 +138,13 @@
   - ponowne ładowanie tabeli A i części B nie wstawiło żadnego wiersza,
   - numeracja tabel A, B i C jest ciągła w każdym roku (liczba tabel = najwyższy numer).
 - Etap 3: narzędzie query_sql i widok v_gold_price.
-- Etap 4: kurs z poprzedniej tabeli w v_mid_rate i cena złota w USD w v_gold_price. Następny krok: README.
+- Etap 4: kurs z poprzedniej tabeli w v_mid_rate i cena złota w USD w v_gold_price.
+- README.md i LICENSE (MIT) gotowe. Instrukcja z README sprawdzona w czystym klonie (macOS, 2026-12-26),
+  bez ładowania pełnej historii i bez okna Claude Desktop.
+  Następny krok: publikacja (robi ją użytkownik).
 
 ## Testy
 - pytest (uv run pytest). Każda zmiana z testami.
+- tests/test_readme.py wycina bloki ```sql z README.md i uruchamia je na próbce: zmiana zapytania w README = zmiana
+  oczekiwanego wyniku w teście. Przykładowe wyniki w README (bloki ```text) pochodzą z data/nbp.db i nie są pilnowane testem.
 - Styl: uv run ruff check – ma być bez uwag. Domyślne reguły ruff w wersji ustalonej w pyproject.toml.
