@@ -7,6 +7,7 @@ from itertools import pairwise
 
 import httpx2
 import pytest
+from conftest import tresc_bledu
 
 import server
 from nbp_mcp import klient
@@ -34,7 +35,7 @@ def dni(od: date, do: date) -> int:
 
 def test_limity_zgodne_z_nbp():
     assert (LIMIT_DNI_RATES, LIMIT_DNI_TABLES, LIMIT_DNI_ZLOTO) == (367, 93, 367)
-    assert (klient.LIMIT_OSTATNIE, klient.LIMIT_OSTATNIE_TABLES) == (255, 67)
+    assert (klient.LIMIT_OSTATNIE, klient.LIMIT_OSTATNIE_TABLES) == (255, {"A": 67, "B": 14, "C": 67})
 
 
 @pytest.mark.parametrize(
@@ -185,6 +186,21 @@ def test_pobierz_tylko_5xx_to_blad_przejsciowy(status, przejsciowy):
     with pytest.raises(BladNBP) as e:
         asyncio.run(uruchom())
     assert isinstance(e.value, BladPrzejsciowy) is przejsciowy
+
+
+@pytest.mark.parametrize(
+    ("status", "poczatek", "koniec"),
+    [
+        (403, "API NBP odmówiło dostępu (kod HTTP 403).", "sprawdź, czy api.nbp.pl otwiera się w przeglądarce."),
+        (429, "API NBP odrzuciło zapytanie, bo było ich zbyt wiele", "Odczekaj kilka minut i spróbuj ponownie."),
+    ],
+)
+def test_pobierz_403_i_429_maja_wlasne_komunikaty(status, poczatek, koniec):
+    uruchom, _ = _pobierz_z_odpowiedzia(status, "opis")
+    with pytest.raises(BladNBP) as e:
+        asyncio.run(uruchom())
+    tekst = str(e.value)
+    assert tekst.startswith(poczatek) and tekst.endswith(koniec) and f"kod HTTP {status}" in tekst
 
 
 @pytest.mark.parametrize("wyjatek", [httpx2.ConnectError, httpx2.ReadTimeout])
@@ -419,6 +435,6 @@ def test_zloto_najwczesniejsza_data():
 
 @pytest.mark.parametrize("argumenty", [{"data_od": "2012-12-31"}, {"data_od": "2012-06-01", "data_do": "2013-06-01"}])
 def test_cena_zlota_przed_2013_bez_zapytania(api, argumenty):
-    tekst = asyncio.run(server.cena_zlota(**argumenty))
+    tekst = tresc_bledu(server.cena_zlota, **argumenty)
     assert "od 2013-01-02" in tekst
     assert api == []

@@ -64,7 +64,10 @@
   Sprawdzenie w SQL wymaga tolerancji: abs(round(price_usd, 2) * usd_mid - price) <= 0.005 + 1e-9 (błąd zapisu REAL).
 
 - /rates/{tabela}/{kod} bez dat i z /last/N zwraca ostatnie notowania waluty, nawet sprzed lat (RUB w A: 2022-03-08, DEM w A: 2001-12-31).
-- /last/N: najwyżej 255 w /rates i cenach złota, ale tylko 67 w /tables (więcej = 400).
+- /last/N: najwyżej 255 w /rates i cenach złota, w /tables tylko 67 (A i C) albo 14 (B). Więcej = 400.
+- Limity 367 dni, 255, 67 i 14 są zmierzone (ostatnio w grudniu 2026 r.), dokumentacja NBP podaje tylko 93 dni.
+  NBP liczy różnicę dat, więc przechodzi 368 dni liczonych włącznie, a w /tables 94. Stałe 367 i 93 w klient.py
+  liczą dni włącznie, czyli mają dzień zapasu.
 
 ## kursy_walut
 - Stare notowanie nie może wyglądać na bieżące. Waluta jest bieżąca, gdy ma kurs w najnowszej tabeli swojego typu z API;
@@ -75,8 +78,16 @@
     jest pobierana przed kursami, żeby publikacja między zapytaniami nie dała fałszywej uwagi.
   - Zapytania z datami: bez tej kontroli.
   - Błąd zapytania pomocniczego o datę ostatniego notowania nie odbiera kursów pozostałych walut.
-- ostatnie > 67 przy pobieraniu przez /tables (tabela C, kilka walut, cała tabela) jest odrzucane przed zapytaniem do API.
+- ostatnie ponad limit /tables (klient.LIMIT_OSTATNIE_TABLES: A i C 67, B 14) jest odrzucane przed zapytaniem do API,
+  gdy kursy idą przez /tables: tabela C, kilka walut, cała tabela.
 - Odpowiedź 200, która nie jest poprawnym JSON = BladNBP (nie BladPrzejsciowy, więc loader jej nie ponawia).
+- 403 i 429 mają własne komunikaty (klient.KOMUNIKATY_HTTP), wspólne dla narzędzi i loadera. To BladNBP: loader ich nie ponawia.
+
+## Błędy narzędzi MCP
+- Zły parametr, awaria API, brak bazy i odrzucony SQL: BladNBP albo BladZapytania, które server.py zamienia na ToolError
+  (isError: true). Nigdy nie zwracaj błędu jako zwykłego tekstu.
+- SDK dodaje przed polskim komunikatem „Error executing tool <nazwa>: ”. Przy ToolError nie da się tego wyłączyć.
+- Zwykła odpowiedź (isError: false): brak publikacji i każde inne 404 z NBP (BrakDanych) oraz waluta spoza tabeli.
 
 ## Luki w danych
 - A, B, C: numery tabel w roku są kolejne, a rok zaczyna się od numeru 1. Na przełomie roku liczy się też odstęp w dniach
@@ -184,13 +195,14 @@
 - Etap 4: kurs z poprzedniej tabeli w v_mid_rate i cena złota w USD w v_gold_price.
 - README.md i LICENSE (MIT) gotowe. Instrukcja z README sprawdzona w czystym klonie (macOS, 2026-12-26),
   bez ładowania pełnej historii i bez okna Claude Desktop.
-  Następny krok (wykonuje autor): przejrzenie repozytorium na GitHubie i zmiana z prywatnego na publiczne.
 
 ## Testy
 - pytest (uv run pytest). Każda zmiana z testami.
 - tests/test_readme.py wycina bloki ```sql z README.md i uruchamia je na próbce: zmiana zapytania w README = zmiana
   oczekiwanego wyniku w teście. Przykładowe wyniki w README (bloki ```text) pochodzą z data/nbp.db; test pilnuje tylko formatu
   ich nagłówka, nie wartości.
+- Błąd narzędzia odbieraj w testach przez conftest.tresc_bledu: nie przechodzi, gdy ten sam tekst jest zwykłą odpowiedzią.
+  tests/test_mcp.py sprawdza isError przez klienta MCP w pamięci.
 - Fałszywe API (tests/conftest.py) pilnuje limitów prawdziwego: długości zakresu i /last/N. Numeruje tabele dniem roku,
   więc loader na jego danych słusznie zgłasza luki.
 - Styl: uv run ruff check – ma być bez uwag. Domyślne reguły ruff w wersji ustalonej w pyproject.toml.

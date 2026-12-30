@@ -31,9 +31,11 @@ async def pobierz_kursy(
     """
     # Wybór endpointu: mniej zapytań do API (tabela C zawsze przez /tables).
     rates = klient.wybierz_rates(tabela, lista_kodow, od, do)
-    if ostatnie is not None and ostatnie > LIMIT_OSTATNIE_TABLES and not rates:
+    limit = LIMIT_OSTATNIE_TABLES[tabela]
+    if ostatnie is not None and ostatnie > limit and not rates:
+        czego = "tabeli C" if tabela == "C" else f"kilku walut albo całej tabeli {tabela}"
         raise BladNBP(
-            f"Dla tabeli C, kilku walut albo całej tabeli ostatnie może wynosić najwyżej {LIMIT_OSTATNIE_TABLES} "
+            f"Dla {czego} ostatnie może wynosić najwyżej {limit} "
             f"(limit API NBP), podano: {ostatnie}. Podaj zamiast tego zakres dat: data_od i data_do."
         )
     ostrzezenia: list[str] = []

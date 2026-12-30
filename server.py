@@ -1,4 +1,5 @@
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from nbp_mcp.baza import DOMYSLNA_SCIEZKA
@@ -60,7 +61,8 @@ async def kursy_walut(
             Dla tabeli C, żeby objąć notowania z danego okresu, przesuń zakres o jeden
             dzień roboczy do przodu (nie dalej niż do dzisiaj – data z przyszłości jest odrzucana).
         ostatnie: liczba ostatnich notowań. Nie łącz z datami. Jedna waluta z tabeli A lub B: 1–255.
-            Tabela C, kilka walut albo cała tabela: 1–67; po więcej podaj zakres dat.
+            Tabela C, kilka walut z tabeli A albo cała tabela A: 1–67.
+            Kilka walut z tabeli B albo cała tabela B: 1–14. Po więcej podaj zakres dat.
             Bez dat i bez ostatnie = bieżąca (ostatnio opublikowana) tabela.
 
     Przykłady:
@@ -83,7 +85,7 @@ async def kursy_walut(
     except BrakDanych:
         return komunikat_brak_danych(tabela, od, do, ostatnie)
     except BladNBP as e:
-        return str(e)
+        raise ToolError(str(e)) from e
 
 
 # ---------- ceny złota ----------
@@ -127,7 +129,7 @@ async def cena_zlota(
     except BrakDanych:
         return komunikat_brak_zlota(od, do, ostatnie)
     except BladNBP as e:
-        return str(e)
+        raise ToolError(str(e)) from e
 
 
 # ---------- zapytania SQL do lokalnej bazy ----------
@@ -200,7 +202,7 @@ def query_sql(sql: str) -> str:
         wynik = wykonaj(sql, DOMYSLNA_SCIEZKA)
         return odpowiedz_sql(wynik.stan, wynik.luki, wynik.naglowek, wynik.wiersze, wynik.limit)
     except BladZapytania as e:
-        return str(e)
+        raise ToolError(str(e)) from e
 
 
 if __name__ == "__main__":

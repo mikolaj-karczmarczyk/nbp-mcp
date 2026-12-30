@@ -4,12 +4,14 @@ Fałszywe pobierz odpowiada jak API NBP (struktura JSON, liczby jako Decimal),
 generując deterministyczne dane, i zapisuje ścieżki wszystkich zapytań.
 """
 
+import asyncio
 import inspect
 import re
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from nbp_mcp import klient
 
@@ -36,7 +38,8 @@ WYCOFANE = {
 STARY_FORMAT_DO = date(2004, 4, 30)
 POWTORZENIA_EUR_DO = date(2002, 2, 28)
 LIMITY = {"tables": 93, "rates": 367, "cenyzlota": 367}
-LIMITY_OSTATNIE = {"tables": 67, "rates": 255, "cenyzlota": 255}
+LIMITY_OSTATNIE = {"rates": 255, "cenyzlota": 255}
+LIMITY_OSTATNIE_TABLES = {"a": 67, "b": 14, "c": 67}
 
 DATA = r"(\d{4}-\d{2}-\d{2})"
 
@@ -103,7 +106,8 @@ def _wybierz_dni(tabela: str | None, reszta: str, rodzaj: str, koniec: date = DZ
         return _ostatnie_dni(tabela, 1, koniec)
     if m := re.fullmatch(r"/last/(\d+)", reszta):
         n = int(m.group(1))
-        assert n <= LIMITY_OSTATNIE[rodzaj], f"/last/{n} przekracza limit {rodzaj}"
+        limit = LIMITY_OSTATNIE_TABLES[tabela] if rodzaj == "tables" else LIMITY_OSTATNIE[rodzaj]
+        assert n <= limit, f"/last/{n} przekracza limit {rodzaj} ({limit})"
         return _ostatnie_dni(tabela, n, koniec)
     if m := re.fullmatch(rf"/{DATA}", reszta):
         d = date.fromisoformat(m.group(1))
@@ -155,6 +159,25 @@ def odpowiedz_api(sciezka: str):
             raise BrakDanych()
         return [{"data": d.isoformat(), "cena": _wartosc("XAU", d) * 100} for d in dni]
     raise AssertionError(f"nieznana ścieżka: {sciezka!r}")
+
+
+# ---------- odbiór odpowiedzi narzędzi ----------
+
+
+def wywolaj(narzedzie, *args, **kwargs) -> tuple[bool, str]:
+    """Wywołuje narzędzie z server.py (zwykłe albo asynchroniczne). Zwraca (czy ToolError, tekst)."""
+    try:
+        wynik = narzedzie(*args, **kwargs)
+        return False, asyncio.run(wynik) if inspect.iscoroutine(wynik) else wynik
+    except ToolError as e:
+        return True, str(e)
+
+
+def tresc_bledu(narzedzie, *args, **kwargs) -> str:
+    """Tekst błędu narzędzia. Ten sam tekst zwrócony jako zwykła odpowiedź nie przechodzi."""
+    blad, tekst = wywolaj(narzedzie, *args, **kwargs)
+    assert blad, f"zwykła odpowiedź zamiast ToolError: {tekst}"
+    return tekst
 
 
 class Zapytania(list):

@@ -13,18 +13,29 @@ NBP_API = "https://api.nbp.pl/api"
 TABELE = ("A", "B", "C")
 NAJWCZESNIEJSZA_DATA = date(2002, 1, 2)
 NAJWCZESNIEJSZA_DATA_ZLOTO = date(2013, 1, 2)
-# Limity NBP: zakres dat w jednym zapytaniu (liczony włącznie, z zapasem)
-# i maksymalna liczba wyników dla /last/{N}: w /rates i cenach złota 255, w /tables tylko 67.
+# Limity NBP zmierzone na API (dokumentacja podaje tylko 93 dni): zakres dat w jednym zapytaniu (liczony włącznie,
+# z zapasem) i maksymalna liczba wyników dla /last/{N}: w /rates i cenach złota 255, w /tables zależnie od tabeli.
 LIMIT_DNI_TABLES = 93
 LIMIT_DNI_RATES = 367
 LIMIT_DNI_ZLOTO = 367
 LIMIT_OSTATNIE = 255
-LIMIT_OSTATNIE_TABLES = 67
+LIMIT_OSTATNIE_TABLES = {"A": 67, "B": 14, "C": 67}
 MAKS_ZAPYTAN_NARAZ = 4  # w jednym wywołaniu narzędzia MCP, żeby nie przeciążać serwisu NBP
+
+KOMUNIKATY_HTTP = {
+    403: (
+        "API NBP odmówiło dostępu (kod HTTP 403). To nie jest błąd parametrów. "
+        "Nie ponawiaj od razu; sprawdź, czy api.nbp.pl otwiera się w przeglądarce."
+    ),
+    429: (
+        "API NBP odrzuciło zapytanie, bo było ich zbyt wiele w krótkim czasie (kod HTTP 429). "
+        "Odczekaj kilka minut i spróbuj ponownie."
+    ),
+}
 
 
 class BladNBP(Exception):
-    """Błąd z czytelnym komunikatem dla użytkownika (nie wychodzi poza narzędzie)."""
+    """Błąd z czytelnym komunikatem dla użytkownika (narzędzia MCP zamieniają go na ToolError)."""
 
 
 class BladPrzejsciowy(BladNBP):
@@ -70,6 +81,8 @@ async def pobierz(client: httpx2.AsyncClient, sciezka: str):
     if odpowiedz.status_code == 400:
         opis = odpowiedz.text.strip()[:200]
         raise BladNBP(f"API NBP odrzuciło zapytanie jako błędne lub przekraczające limit: {opis}")
+    if odpowiedz.status_code in KOMUNIKATY_HTTP:
+        raise BladNBP(KOMUNIKATY_HTTP[odpowiedz.status_code])
     if odpowiedz.status_code != 200:
         klasa = BladPrzejsciowy if odpowiedz.status_code >= 500 else BladNBP
         raise klasa(f"Błąd API NBP (kod HTTP {odpowiedz.status_code}). Spróbuj ponownie później.")

@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 import pytest
+from conftest import tresc_bledu
 
 import server
 
@@ -71,7 +72,8 @@ PRZYPADKI = {
 @pytest.mark.parametrize("nazwa", PRZYPADKI)
 def test_odpowiedz_jak_przed_zmiana(nazwa, api):
     narzedzie, argumenty = PRZYPADKI[nazwa]
-    tekst = asyncio.run(getattr(server, narzedzie)(**argumenty))
+    funkcja = getattr(server, narzedzie)
+    tekst = tresc_bledu(funkcja, **argumenty) if "blad" in nazwa else asyncio.run(funkcja(**argumenty))
     wynik = tekst + "\n\n--- zapytania do API ---\n" + "\n".join(sorted(api)) + "\n"
 
     plik = WZORCE / f"{nazwa}.txt"

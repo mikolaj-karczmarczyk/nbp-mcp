@@ -7,6 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from conftest import tresc_bledu, wywolaj
 
 import server
 from nbp_mcp import formatowanie, klient, zapytania
@@ -135,7 +136,7 @@ POZOSTALE = [
 @pytest.mark.parametrize("sql", ZAPIS + POZOSTALE)
 def test_odrzucone_bez_skutkow_ubocznych(sciezka, sql):
     przed = sciezka.read_bytes()
-    odpowiedz = server.query_sql(sql.format(katalog=sciezka.parent))
+    odpowiedz = tresc_bledu(server.query_sql, sql.format(katalog=sciezka.parent))
     assert odpowiedz.startswith(("Zapytanie odrzucone: dozwolony jest tylko odczyt", "Funkcja load_extension", "Funkcja LOAD_EXTENSION"))
     assert sciezka.read_bytes() == przed
     assert [p.name for p in sciezka.parent.iterdir()] == ["nbp.db"]
@@ -151,7 +152,7 @@ def test_odrzucone_bez_skutkow_ubocznych(sciezka, sql):
 )
 def test_jedno_polecenie_na_wywolanie(sciezka, sql):
     przed = sciezka.read_bytes()
-    assert server.query_sql(sql).startswith("Podaj jedno zapytanie na wywołanie")
+    assert tresc_bledu(server.query_sql, sql).startswith("Podaj jedno zapytanie na wywołanie")
     assert sciezka.read_bytes() == przed
 
 
@@ -159,7 +160,7 @@ def test_funkcja_tabelaryczna_spoza_listy_tylko_czyta(sciezka, narzedzie):
     """Strażnik nie widzi funkcji tabelarycznych jako funkcji; zwykła json() jest zablokowana."""
     przed = sciezka.read_bytes()
     assert tabela(server.query_sql("SELECT sum(value) AS x FROM json_each('[1,2,3]')")) == ["x", "6"]
-    assert server.query_sql("SELECT json('[1]')").startswith("Funkcja json jest niedostępna")
+    assert tresc_bledu(server.query_sql, "SELECT json('[1]')").startswith("Funkcja json jest niedostępna")
     assert sciezka.read_bytes() == przed
     assert [p.name for p in sciezka.parent.iterdir()] == ["nbp.db"]
     assert "json_each" in narzedzie.description
@@ -169,7 +170,7 @@ def test_funkcja_tabelaryczna_spoza_listy_tylko_czyta(sciezka, narzedzie):
 def test_mode_ro_wystarcza_bez_straznika(sciezka, monkeypatch, sql):
     monkeypatch.setattr(zapytania, "_straznik", lambda *_: sqlite3.SQLITE_OK)
     przed = sciezka.read_bytes()
-    assert "readonly database" in server.query_sql(sql)
+    assert "readonly database" in tresc_bledu(server.query_sql, sql)
     assert sciezka.read_bytes() == przed
 
 
@@ -177,7 +178,7 @@ def test_mode_ro_wystarcza_bez_straznika(sciezka, monkeypatch, sql):
 def test_straznik_wystarcza_bez_mode_ro(sciezka, monkeypatch, sql):
     monkeypatch.setattr(zapytania, "polacz", lambda sciezka, tylko_odczyt: polacz(sciezka))
     przed = sciezka.read_bytes()
-    assert server.query_sql(sql).startswith("Zapytanie odrzucone")
+    assert tresc_bledu(server.query_sql, sql).startswith("Zapytanie odrzucone")
     assert sciezka.read_bytes() == przed
 
 
@@ -195,7 +196,7 @@ def test_straznik_wystarcza_bez_mode_ro(sciezka, monkeypatch, sql):
 def test_limit_czasu(sciezka, monkeypatch, sql):
     monkeypatch.setattr(zapytania, "LIMIT_SEKUND", 0.2)
     start = time.monotonic()
-    assert server.query_sql(sql).startswith("Zapytanie przerwane po 0.2 s.")
+    assert tresc_bledu(server.query_sql, sql).startswith("Zapytanie przerwane po 0.2 s.")
     assert time.monotonic() - start < 2
 
 
@@ -209,8 +210,8 @@ def test_kosztowne_funkcje_w_jednym_wierszu(sciezka, monkeypatch, wzorzec, wyraz
     )
     ile = (zapytania.LIMIT_ZNAKOW_SQL - len(poczatek) - 20) // (len(wyrazenie) + 1)
     start = time.monotonic()
-    odpowiedz = server.query_sql(poczatek + "+".join([wyrazenie] * ile) + " AS s FROM a, b")
-    assert odpowiedz.startswith(("Dane w bazie:", "Zapytanie przerwane"))
+    blad, odpowiedz = wywolaj(server.query_sql, poczatek + "+".join([wyrazenie] * ile) + " AS s FROM a, b")
+    assert odpowiedz.startswith("Zapytanie przerwane" if blad else "Dane w bazie:")
     assert time.monotonic() - start < 5
 
 
@@ -224,7 +225,7 @@ def test_kosztowne_funkcje_w_jednym_wierszu(sciezka, monkeypatch, wzorzec, wyraz
 )
 def test_funkcje_spoza_listy(sciezka, wywolanie):
     """Koszt części funkcji omija limit czasu, więc strażnik przepuszcza tylko listę sprawdzonych."""
-    odpowiedz = server.query_sql(f"SELECT {wywolanie} FROM v_mid_rate")
+    odpowiedz = tresc_bledu(server.query_sql, f"SELECT {wywolanie} FROM v_mid_rate")
     nazwa = wywolanie.split("(")[0].strip('"')
     assert odpowiedz.startswith(f"Funkcja {nazwa} jest niedostępna")
 
@@ -242,7 +243,7 @@ def test_limit_pamieci(sciezka):
     sql = "SELECT 1 a"
     for _ in range(21):
         sql = f"SELECT a+a a FROM ({sql})"
-    assert "Zabrakło pamięci" in server.query_sql(sql)
+    assert "Zabrakło pamięci" in tresc_bledu(server.query_sql, sql)
     assert tabela(server.query_sql("SELECT 1 AS x")) == ["x", "1"]
 
 
@@ -252,7 +253,7 @@ def test_brak_pamieci_przed_zapytaniem(sciezka, monkeypatch):
         raise MemoryError
 
     monkeypatch.setattr(zapytania, "_stan_danych", brak_pamieci)
-    assert "Zabrakło pamięci" in server.query_sql("SELECT 1")
+    assert "Zabrakło pamięci" in tresc_bledu(server.query_sql, "SELECT 1")
 
 
 def test_rownolegle_zapytania(sciezka):
@@ -264,7 +265,7 @@ def test_rownolegle_zapytania(sciezka):
 
 
 def test_limit_wzorca_like(sciezka):
-    assert "pattern too complex" in server.query_sql("SELECT 'a' LIKE printf('%051d', 0)")
+    assert "pattern too complex" in tresc_bledu(server.query_sql, "SELECT 'a' LIKE printf('%051d', 0)")
 
 
 @pytest.mark.parametrize("ile, uciety", [(500, False), (501, True)])
@@ -285,26 +286,26 @@ def test_limit_znakow_ucina_cale_wiersze(sciezka):
 
 def test_za_szeroki_wiersz(sciezka):
     kolumny = ", ".join(["printf('%01000d', 1)"] * 30)
-    assert "Wybierz mniej kolumn" in server.query_sql(f"SELECT {kolumny}")
+    assert "Wybierz mniej kolumn" in tresc_bledu(server.query_sql, f"SELECT {kolumny}")
 
 
 def test_za_szeroki_naglowek_pustego_wyniku(sciezka):
-    odpowiedz = server.query_sql(f'WITH t("{"x" * 1000}") AS (SELECT 1) SELECT {", ".join(["t.*"] * 30)} FROM t WHERE 0')
+    odpowiedz = tresc_bledu(server.query_sql, f'WITH t("{"x" * 1000}") AS (SELECT 1) SELECT {", ".join(["t.*"] * 30)} FROM t WHERE 0')
     assert "Wybierz mniej kolumn" in odpowiedz
 
 
 def test_limit_kolumn(sciezka):
-    assert "too many columns" in server.query_sql("SELECT " + ", ".join(["1"] * 101))
+    assert "too many columns" in tresc_bledu(server.query_sql, "SELECT " + ", ".join(["1"] * 101))
 
 
 @pytest.mark.parametrize("sql", ["SELECT printf('%0900000000d', 1)", "SELECT replace(printf('%09000d', 0), '0', '00')"])
 def test_limit_wartosci_w_obliczeniach(sciezka, sql):
-    assert server.query_sql(sql).startswith("Wartość w zapytaniu przekracza limit 10000 bajtów")
+    assert tresc_bledu(server.query_sql, sql).startswith("Wartość w zapytaniu przekracza limit 10000 bajtów")
 
 
 def test_limit_dlugosci_sql(sciezka):
     assert server.query_sql("SELECT 1 --".ljust(10_000, "x")).startswith("Dane w bazie:")
-    assert "limit to 10000" in server.query_sql("SELECT 1 --".ljust(10_001, "x"))
+    assert "limit to 10000" in tresc_bledu(server.query_sql, "SELECT 1 --".ljust(10_001, "x"))
 
 
 # --- błędy ---
@@ -325,14 +326,14 @@ def test_limit_dlugosci_sql(sciezka):
     ],
 )
 def test_blad_sql_jako_tekst(sciezka, sql, fragmenty):
-    odpowiedz = server.query_sql(sql)
+    odpowiedz = tresc_bledu(server.query_sql, sql)
     for fragment in fragmenty:
         assert fragment in odpowiedz
 
 
 def test_brak_bazy(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DOMYSLNA_SCIEZKA", tmp_path / "nie_ma.db")
-    odpowiedz = server.query_sql("SELECT 1")
+    odpowiedz = tresc_bledu(server.query_sql, "SELECT 1")
     assert "python -m nbp_mcp.baza" in odpowiedz and "python -m nbp_mcp.ladowanie --od 2002-01-02" in odpowiedz
     assert list(tmp_path.iterdir()) == []
 
@@ -340,26 +341,26 @@ def test_brak_bazy(tmp_path, monkeypatch):
 def test_baza_bez_schematu(tmp_path, monkeypatch):
     (tmp_path / "pusta.db").touch()
     monkeypatch.setattr(server, "DOMYSLNA_SCIEZKA", tmp_path / "pusta.db")
-    assert "nie ma schematu" in server.query_sql("SELECT 1")
+    assert "nie ma schematu" in tresc_bledu(server.query_sql, "SELECT 1")
 
 
 def test_baza_bez_danych(tmp_path, monkeypatch):
     utworz_baze(tmp_path / "nbp.db")
     monkeypatch.setattr(server, "DOMYSLNA_SCIEZKA", tmp_path / "nbp.db")
-    assert "nie zawiera danych" in server.query_sql("SELECT 1")
+    assert "nie zawiera danych" in tresc_bledu(server.query_sql, "SELECT 1")
 
 
 def test_plik_nie_jest_baza(tmp_path, monkeypatch):
     (tmp_path / "nbp.db").write_text("to nie jest baza SQLite" * 100)
     monkeypatch.setattr(server, "DOMYSLNA_SCIEZKA", tmp_path / "nbp.db")
-    assert "Nie można odczytać bazy" in server.query_sql("SELECT 1")
+    assert "Nie można odczytać bazy" in tresc_bledu(server.query_sql, "SELECT 1")
 
 
 def test_stary_schemat_bez_widoku(sciezka):
     db = polacz(sciezka)
     db.execute("DROP VIEW v_gold_price")
     db.close()
-    odpowiedz = server.query_sql("SELECT * FROM v_gold_price")
+    odpowiedz = tresc_bledu(server.query_sql, "SELECT * FROM v_gold_price")
     assert "Odśwież widoki: uv run python -m nbp_mcp.baza" in odpowiedz
 
 
@@ -371,7 +372,7 @@ def test_stare_widoki_bez_kolumny(sciezka):
         "DROP VIEW v_mid_rate; CREATE VIEW v_mid_rate AS SELECT currency_code, mid FROM fact_mid_rate;"
     )
     db.close()
-    odpowiedz = server.query_sql("SELECT prev_mid FROM v_mid_rate")
+    odpowiedz = tresc_bledu(server.query_sql, "SELECT prev_mid FROM v_mid_rate")
     assert "no such column: prev_mid" in odpowiedz
     assert "stare widoki. Odśwież je: uv run python -m nbp_mcp.baza" in odpowiedz
     assert "v_mid_rate(currency_code, mid)" in odpowiedz
@@ -387,7 +388,7 @@ def test_baza_zajeta_przez_loader(sciezka, monkeypatch):
     loader = sqlite3.connect(sciezka)
     loader.execute("BEGIN EXCLUSIVE")
     try:
-        assert "zajęta zapisem" in server.query_sql("SELECT 1")
+        assert "zajęta zapisem" in tresc_bledu(server.query_sql, "SELECT 1")
     finally:
         loader.close()
 
@@ -466,7 +467,11 @@ def test_opis_ostrzega_przed_porownaniem_roku_z_liczba(sciezka, narzedzie):
 
 def test_opis_kursy_walut_podaje_limity_ostatnie():
     (opis,) = [n.description for n in asyncio.run(server.mcp.list_tools()) if n.name == "kursy_walut"]
-    assert f"1–{klient.LIMIT_OSTATNIE}" in opis and f"1–{klient.LIMIT_OSTATNIE_TABLES}" in opis
+    assert f"Jedna waluta z tabeli A lub B: 1–{klient.LIMIT_OSTATNIE}." in opis
+    limity = klient.LIMIT_OSTATNIE_TABLES
+    assert limity["A"] == limity["C"]
+    assert f"Tabela C, kilka walut z tabeli A albo cała tabela A: 1–{limity['A']}." in opis
+    assert f"Kilka walut z tabeli B albo cała tabela B: 1–{limity['B']}." in opis
 
 
 def test_dluzsze_zapytanie_nie_blokuje_serwera(sciezka, monkeypatch):
@@ -475,11 +480,11 @@ def test_dluzsze_zapytanie_nie_blokuje_serwera(sciezka, monkeypatch):
 
     async def scenariusz():
         zadanie = asyncio.create_task(server.mcp.call_tool("query_sql", {"sql": NIESKONCZONE}))
-        takty = 0
         while not zadanie.done():
             await asyncio.sleep(0.02)
-            takty += 1
+            takty.append(1)
         await zadanie
-        return takty
 
-    assert asyncio.run(scenariusz()) >= 5
+    takty = []
+    assert "Zapytanie przerwane po 0.5 s." in tresc_bledu(scenariusz)
+    assert len(takty) >= 5

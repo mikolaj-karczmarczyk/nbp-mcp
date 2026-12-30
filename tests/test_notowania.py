@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import httpx2
 import pytest
-from conftest import _wartosc, odpowiedz_api
+from conftest import _wartosc, odpowiedz_api, tresc_bledu
 
 import server
 from nbp_mcp import klient
@@ -68,7 +68,7 @@ def test_brak_tabel_z_okresu_przechodzi_do_narzedzia(api):
 @pytest.mark.parametrize(("narzedzie", "argumenty"), [("kursy_walut", {"kody": ["USD"]}), ("cena_zlota", {})])
 def test_blad_api_jako_tekst_odpowiedzi(api, narzedzie, argumenty):
     api.podmien("", BladNBP("Błąd API NBP."))
-    assert asyncio.run(getattr(server, narzedzie)(**argumenty)) == "Błąd API NBP."
+    assert tresc_bledu(getattr(server, narzedzie), **argumenty) == "Błąd API NBP."
 
 
 @pytest.mark.parametrize(("liczba", "podsumowanie"), [(MAKS_WIERSZY, False), (MAKS_WIERSZY + 1, True)])
@@ -146,7 +146,7 @@ def test_rozne_kursy_powtorzonego_kodu_to_komunikat(api, tabela, pole, kody):
         return odpowiedz
 
     api.podmien("/tables/", rozne_kursy)
-    tekst = asyncio.run(server.kursy_walut(tabela=tabela, kody=kody, data_od="2002-01-02"))
+    tekst = tresc_bledu(server.kursy_walut, tabela=tabela, kody=kody, data_od="2002-01-02")
     assert tekst == f"Tabela 002/{tabela}/NBP/2002 podaje dla waluty EUR kilka różnych kursów."
 
 
@@ -245,15 +245,17 @@ def test_pusta_lista_tabel_to_komunikat(api, argumenty):
 # ---------- limit /last/N ----------
 
 
-@pytest.mark.parametrize("argumenty", [
-    {"tabela": "C", "kody": ["EUR"]}, {"kody": ["USD", "EUR"]}, {}, {"tabela": "B"},
+@pytest.mark.parametrize(("argumenty", "limit"), [
+    ({"tabela": "C", "kody": ["EUR"]}, 67), ({"kody": ["USD", "EUR"]}, 67), ({}, 67),
+    ({"tabela": "B"}, 14), ({"tabela": "B", "kody": ["AFN", "MNT"]}, 14),
 ])
-def test_ostatnie_przez_tables_najwyzej_67(api, argumenty):
-    assert "ostatnie może wynosić" not in kursy(**argumenty, ostatnie=67)
+def test_ostatnie_przez_tables_najwyzej_limit_tabeli(api, argumenty, limit):
+    assert "ostatnie może wynosić" not in kursy(**argumenty, ostatnie=limit)
     assert len(api) == 1
     api.clear()
-    tekst = kursy(**argumenty, ostatnie=68)
-    assert "ostatnie może wynosić najwyżej 67" in tekst and "podano: 68" in tekst and "data_od i data_do" in tekst
+    tekst = tresc_bledu(server.kursy_walut, **argumenty, ostatnie=limit + 1)
+    assert f"ostatnie może wynosić najwyżej {limit} " in tekst and f"podano: {limit + 1}." in tekst
+    assert "data_od i data_do" in tekst
     assert api == []
 
 
