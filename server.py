@@ -21,7 +21,7 @@ mcp = MCPServer("nbp")
 # ---------- kursy walut ----------
 
 
-@mcp.tool()
+@mcp.tool(title="Kursy walut NBP", annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
 async def kursy_walut(
     tabela: str = "A",
     kody: list[str] | str | None = None,
@@ -91,7 +91,7 @@ async def kursy_walut(
 # ---------- ceny złota ----------
 
 
-@mcp.tool()
+@mcp.tool(title="Cena złota NBP", annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
 async def cena_zlota(
     data_od: str | None = None,
     data_do: str | None = None,
@@ -135,41 +135,42 @@ async def cena_zlota(
 # ---------- zapytania SQL do lokalnej bazy ----------
 
 
-@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+@mcp.tool(
+    title="Analizy SQL kursów i złota",
+    annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
+)
 def query_sql(sql: str) -> str:
     """Zapytanie SQL (SQLite, tylko odczyt) do lokalnej bazy z historią kursów NBP i cen złota.
 
-    Używaj do analiz: średnie, zmiany, rankingi, porównania walut, łączenie kursów z ceną złota.
-    Po najnowsze kursy i ceny użyj kursy_walut i cena_zlota: baza sięga tylko do dnia ostatniego ładowania.
-    Każda odpowiedź podaje początek i koniec danych każdego źródła, a UWAGA nad wynikiem ostrzega o lukach
-    w środku (nie wykrywa braku kilku ostatnich dni roku ani kilku kolejnych cen złota). Gdy pytanie wykracza poza te dane, powiedz to użytkownikowi.
+    Do analiz: średnie, zmiany, rankingi, porównania walut, kursy a cena złota.
+    Po najnowsze dane użyj kursy_walut i cena_zlota: baza sięga tylko do dnia ostatniego ładowania.
+    Gdy pytanie wykracza poza dane, powiedz to użytkownikowi.
 
     Widoki:
     - v_mid_rate(effective_date, table_type, table_no, currency_code, currency_name, mid, prev_effective_date, prev_mid)
-      Kursy średnie z tabel A i B, od 2002-01-02. mid = PLN za 1 jednostkę waluty.
-      prev_effective_date, prev_mid = data i kurs z poprzedniej tabeli tego samego typu.
-      Puste prev_mid = waluty nie było w poprzedniej tabeli (pierwsze notowanie, luka albo przejście między A i B).
+      Kursy średnie z tabel A i B, od 2002-01-02. mid w PLN.
+      prev_effective_date, prev_mid = data i kurs z poprzedniej tabeli tego samego typu. Puste prev_mid = waluty
+      w niej nie było (pierwsze notowanie, luka albo przejście między A i B).
     - v_bid_ask_rate(effective_date, trading_date, table_no, currency_code, currency_name, bid, ask, spread)
       Tabela C, od 2002-01-02. bid = kupno, ask = sprzedaż, spread = ask - bid.
     - v_gold_price(effective_date, price, usd_effective_date, usd_mid, price_usd)
-      price = cena 1 g złota próby 1000 w PLN, od 2013-01-02. price_usd = price / usd_mid, USD za 1 g, bez zaokrąglenia.
+      price = PLN za 1 g złota próby 1000, od 2013-01-02. price_usd = price / usd_mid, bez zaokrąglenia.
       usd_mid = kurs USD z poprzedniej tabeli A (z dnia usd_effective_date): tego kursu używa cena NBP.
-      Reguła odtworzona z danych, 3526 z 3526 cen do 2026-12-23; to nie jest oficjalna metodologia NBP.
+      Reguła odtworzona z danych, nie oficjalna metodologia NBP.
       Puste kolumny USD = w bazie nie ma tabeli A z dnia ceny.
-
-    Pomocniczo: dim_currency.successor_code (waluta, która zastąpiła daną, tylko przejścia na euro)
-    i dim_date (kalendarz do 2035 r., więc jego ostatnia data nie jest datą danych).
+    Pomocniczo: dim_currency.successor_code (waluta następcza, tylko przejścia na euro)
+    i dim_date (kalendarz do 2035 r., nie zakres danych).
 
     Pułapki:
     - Kursy są za 1 jednostkę waluty, także HUF i JPY. Nie dziel przez 100.
     - Filtruj table_type: A = główne waluty, codziennie; B = pozostałe, zwykle co środę.
-      USD, EUR i AUD są do 2004-04-28 w obu tabelach, więc bez filtra liczą się podwójnie.
+      USD, EUR i AUD są do 2004-04-28 w obu tabelach: bez filtra liczą się podwójnie.
       Waluta mogła przejść między tabelami (RON: B do 2007-03-28, potem A).
     - W tabeli C effective_date to publikacja, a trading_date dzień notowania, zwykle poprzedni
       dzień roboczy. Pytanie o kurs z danego dnia dotyczy zwykle trading_date.
-    - Zmiany kursu licz z mid i prev_mid, nie przez lag(): lag() porównuje przez luki
+    - Zmiany kursu licz z mid i prev_mid, nie przez lag(), bo porównuje przez luki
       (np. RUB w tabeli B: 2002-12-24 i 2022-03-09).
-    - Złoto w USD licz z usd_mid. Z kursem z tego samego dnia wynik jest błędny, a tego nie widać:
+    - Złoto w USD licz z usd_mid. Kurs z tego samego dnia daje błąd, którego nie widać:
       rozkład zmiany ceny na złoto w USD i USD/PLN sumuje się dla każdego kursu.
     - Brak kursów w weekendy i święta. Kurs na dzień D weź z ostatniej tabeli danego typu:
       SELECT currency_code, effective_date, mid FROM v_mid_rate WHERE table_type = 'A' AND effective_date =
@@ -178,20 +179,18 @@ def query_sql(sql: str) -> str:
       (np. VES 2021-10-13, IQD 2004-03-02). Nie licz przez nie zmian procentowych. Skoki ponad dwukrotne:
       SELECT effective_date, currency_code, prev_mid, mid FROM v_mid_rate WHERE table_type = 'B'
       AND (mid > 2 * prev_mid OR prev_mid > 2 * mid) ORDER BY effective_date
-      ZWR nie ma notowań z 2009-02-11 i 2009-02-18 (NBP podał kurs 0), a od 2009-02-25 ma kurs w innej skali.
+    - ZWR nie ma notowań z 2009-02-11 i 2009-02-18 (NBP podał kurs 0), a od 2009-02-25 ma inną skalę.
+    - UWAGA nad wynikiem ostrzega o lukach, ale nie o braku kilku ostatnich dni roku ani kilku cen złota z rzędu.
     - currency_name to najnowsza znana nazwa; grupuj po currency_code.
-    - Rok z substr(effective_date, 1, 4) to tekst: porównuj z '2025', nie z 2025. Porównanie >= z liczbą
-      zwraca po cichu wszystkie wiersze, a = z liczbą żadnego.
+    - Rok z substr(effective_date, 1, 4) to tekst: porównuj z '2025', nie z 2025. Z liczbą >= zwraca
+      po cichu wszystkie wiersze, a = żadnego.
 
-    Zasady: jedno zapytanie SELECT (także WITH). Zapis i tworzenie trwałych plików są blokowane, PRAGMA i ATTACH odrzucane.
-    Daty to tekst 'RRRR-MM-DD'. Teksty w apostrofach, nie w cudzysłowach.
-    Funkcje zwykłe są z listy: agregaty, okna, matematyczne, daty i podstawowe tekstowe. Nie ma median, percentile, trim
-    ani json(); medianę policz przez row_number(). Kilka wbudowanych funkcji tabelarycznych SQLite (np. json_each)
-    też działa, ale tylko czyta.
-    Ostatni kurs każdej waluty bez powolnego podzapytania dla każdego wiersza:
-    SELECT currency_code, max(effective_date), mid FROM v_mid_rate WHERE table_type = 'A' GROUP BY currency_code
-    Limity: 3 s, 500 wierszy, 20 000 znaków. Agreguj w SQL i używaj ORDER BY.
-    Przy sortowaniu całego v_mid_rate używaj LIMIT albo filtra.
+    Limity: 3 s, 500 wierszy, 20 000 znaków. Agreguj w SQL, używaj ORDER BY. Sortując cały v_mid_rate, dodaj LIMIT albo filtr.
+
+    Zasady: jeden SELECT lub WITH, bez zapisu, PRAGMA i ATTACH. Teksty i daty w apostrofach.
+    Nie ma median, percentile, trim ani json(); medianę licz przez row_number().
+    Ostatni kurs każdej waluty: max(effective_date) i mid z filtrem table_type
+    i GROUP BY currency_code.
 
     Args:
         sql: jedno zapytanie, np.

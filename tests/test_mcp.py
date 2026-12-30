@@ -1,4 +1,4 @@
-"""Testy przez klienta MCP w pamięci: czy błąd ma isError = true, a poprawna odpowiedź false (bez sieci)."""
+"""Testy przez klienta MCP w pamięci: opisy i adnotacje narzędzi oraz isError w odpowiedziach (bez sieci)."""
 
 import asyncio
 
@@ -27,6 +27,17 @@ def baza(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DOMYSLNA_SCIEZKA", sciezka)
 
 
+def narzedzia_mcp() -> dict[str, dict]:
+    """Narzędzia widziane przez klienta MCP: nazwa → definicja z polami jak w protokole."""
+
+    async def scenariusz():
+        async with Client(server.mcp) as c:
+            return await c.list_tools()
+
+    wynik = asyncio.run(scenariusz()).model_dump(by_alias=True, exclude_none=True)
+    return {n["name"]: n for n in wynik["tools"]}
+
+
 def wywolaj_mcp(narzedzie: str, argumenty: dict) -> tuple[bool, str]:
     """Wynik narzędzia widziany przez klienta MCP: (isError, tekst)."""
 
@@ -44,6 +55,20 @@ def sprawdz_blad(narzedzie: str, argumenty: dict, poczatek: str) -> None:
     assert blad is True
     # Początek po angielsku dodaje SDK; polski komunikat jest zaraz za nim.
     assert tekst.startswith(f"Error executing tool {narzedzie}: {poczatek}")
+
+
+def test_title_i_adnotacje():
+    assert {nazwa: (n["title"], n["annotations"]) for nazwa, n in narzedzia_mcp().items()} == {
+        "kursy_walut": ("Kursy walut NBP", {"readOnlyHint": True, "openWorldHint": True}),
+        "cena_zlota": ("Cena złota NBP", {"readOnlyHint": True, "openWorldHint": True}),
+        "query_sql": ("Analizy SQL kursów i złota", {"readOnlyHint": True, "openWorldHint": False}),
+    }
+
+
+def test_opisy_ponizej_limitu_claude_code():
+    """Dłuższy opis Claude Code ucina, gdy ładuje narzędzie od razu."""
+    dlugosci = {nazwa: len(n["description"]) for nazwa, n in narzedzia_mcp().items()}
+    assert {nazwa: n for nazwa, n in dlugosci.items() if n >= 4096} == {}
 
 
 @pytest.mark.parametrize(

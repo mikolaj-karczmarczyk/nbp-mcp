@@ -44,6 +44,10 @@ effective_date | price | usd_effective_date | usd_mid | price_usd
 2026-12-17 | 490.79 | 2026-12-16 | 4.167 | 117.78
 ```
 
+## Raport Power BI
+
+Na danych z tego projektu powstał raport o ryzyku walutowym firmy: [nbp-powerbi](https://github.com/mikolaj-karczmarczyk/nbp-powerbi). Pokazuje, ile polska firma może zyskać lub stracić na zmianie kursu EUR, USD, GBP i CHF. Też jest nieoficjalny i niezwiązany z NBP.
+
 ## Jak to działa
 
 ```mermaid

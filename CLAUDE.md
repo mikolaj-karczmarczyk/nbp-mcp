@@ -20,6 +20,9 @@
 
 ## Architektura
 - server.py (katalog główny): punkt wejścia serwera MCP (stdio), tylko definicje narzędzi, ich opisy i obsługa błędów. Nie przenoś bez uzgodnienia.
+- Opis każdego narzędzia MCP ma mieć poniżej 4096 znaków (pilnuje tego test). Claude Code ucina dłuższy opis, gdy ładuje
+  narzędzie od razu, a Claude nie widzi wtedy końcówki; przy ładowaniu przez wyszukiwanie narzędzi limit to 16 384.
+  Liczą się też wcięcia docstringa. Najważniejsze rzeczy na początku, pułapek w danych nie usuwaj.
 - src/nbp_mcp/: kod biblioteczny (klient API, baza danych, loader).
   - klient.py: zapytania do API, podział zakresów dat, ujednolicanie odpowiedzi. BladPrzejsciowy (sieć, 5xx) = błąd wart ponowienia;
     ponawia tylko loader, narzędzia MCP nie.

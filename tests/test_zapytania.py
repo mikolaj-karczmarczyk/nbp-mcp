@@ -156,14 +156,13 @@ def test_jedno_polecenie_na_wywolanie(sciezka, sql):
     assert sciezka.read_bytes() == przed
 
 
-def test_funkcja_tabelaryczna_spoza_listy_tylko_czyta(sciezka, narzedzie):
+def test_funkcja_tabelaryczna_spoza_listy_tylko_czyta(sciezka):
     """Strażnik nie widzi funkcji tabelarycznych jako funkcji; zwykła json() jest zablokowana."""
     przed = sciezka.read_bytes()
     assert tabela(server.query_sql("SELECT sum(value) AS x FROM json_each('[1,2,3]')")) == ["x", "6"]
     assert tresc_bledu(server.query_sql, "SELECT json('[1]')").startswith("Funkcja json jest niedostępna")
     assert sciezka.read_bytes() == przed
     assert [p.name for p in sciezka.parent.iterdir()] == ["nbp.db"]
-    assert "json_each" in narzedzie.description
 
 
 @pytest.mark.parametrize("sql", ZAPIS)
@@ -421,11 +420,6 @@ def test_format_wartosci(sciezka, wyrazenie, tekst):
 def narzedzie():
     (n,) = [n for n in asyncio.run(server.mcp.list_tools()) if n.name == "query_sql"]
     return n
-
-
-def test_adnotacja_tylko_do_odczytu(narzedzie):
-    adnotacje = narzedzie.model_dump(by_alias=True, exclude_none=True)["annotations"]
-    assert adnotacje == {"readOnlyHint": True}
 
 
 def test_opis_zgodny_ze_schematem(sciezka, narzedzie):
